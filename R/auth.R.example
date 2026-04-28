@@ -1,0 +1,11 @@
+# auth.R — NOT committed (see .gitignore)
+# Copy this file to R/auth.R and fill in your session credentials.
+# Refresh cookies after each session expiry.
+
+XSRF_TOKEN <- "YOUR_XSRF_TOKEN_HERE"
+
+COOKIES <- c(
+  "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d" = "YOUR_REMEMBER_TOKEN",
+  "XSRF-TOKEN"            = XSRF_TOKEN,
+  "managerunited_session" = "YOUR_SESSION_TOKEN"
+)

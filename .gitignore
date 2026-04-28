@@ -1,0 +1,19 @@
+# Credentials — never commit
+R/auth.R
+
+# Data — large/sensitive; directories tracked via .gitkeep
+data/raw/checkpoints/*.rds
+data/processed/*.rds
+data/processed/*.csv
+output/*
+!output/.gitkeep
+
+# R artifacts
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+# OS
+.DS_Store
+Thumbs.db

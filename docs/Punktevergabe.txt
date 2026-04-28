@@ -1,0 +1,78 @@
+Gespielte Minuten	=	+ 0,05 Punkte 
+
+Tore:
+Tore 			=	+ 4,00  Punkte
+Elfmeter getr. 	        =	+ 4,00  Punkte
+Assists 			=	+ 1,00  Punkte
+Elfmeter rausg. 	=	+ 2,00  Punkte
+Gegentore ALLE 	=	- 0,25  Punkte
+Gegentore TW 	=	- 1,00   Punkte
+Eigentore         	=	- 1,50   Punkte
+
+Offensive:
+Lange Bälle ang.	=	+ 0,20  Punkte
+Pässe letzte Drittel	=      + 0,05  Punkte
+Steilpässe ang.         =      + 0,50  Punkte
+Flanken ang.    	= 	+ 0,50  Punkte
+Schlüsselpässe	ang. = 	+ 0,25  Punkte
+Chancen kreiert       =	+ 0,25  Punkte
+Großchancen kre.     =	+ 1,00  Punkte
+Schuss geblockt 	=      + 0,50  Punkte
+Schüsse nebens Tor	=      + 0,50  Punkte
+Schüsse aufs Tor	=       +1,00  Punkte
+Aluminiumtreffer     =   	 +1,00  Punkte
+Abseits	Offensive	=       -0,10  Punkte
+Großchancen ve.	=	  -1,00 Punkte
+Elfmeter vers.	        =	  -2,00 Punkte
+
+Spielaufbau:			
+Ballkontakte	        =     	  +0,01 Punkte
+Pass ang. 	        =	  +0,01 Punkte
+Ballgewinne	        =        +0,05 Punkte
+Ballbesitz verloren	=	   -0,10 Punkte
+Ballverluste 	        =         -0,10 Punkte
+			
+Zweikämpfe:
+Zweikämpfe gew.    =	    +0,20 Punkte
+Zweikämpfe verl.     =	    -0,10 Punkte
+
+Dribbling erf.	        =          +0,50 Punkte
+Ausgedribbelt  	=           -0,50 Punkte
+Tacklings gew.  	=           +0,50 Punkte
+Last Man Tackling	=           +1,50 Punkte
+Ballverlust (abg)	=           -0,25 Punkte
+			
+Defensive:
+Ball abgf.                 = 	     +0,25 Punkte
+Klärungen	        =          +0,10 Punkte
+Schuss geblockt	=          +0,50 Punkte
+Abseits gestellt        =	    +0,25 Punkte
+Klärung auf Linie	=          +1,50 Punkte
+Faustabwehren	=	    +0,25 Punkte
+Hohe Bälle gef.  	=          +0,50 Punkte
+Paraden	                =	    +1,00 Punkte
+Paraden in Str. 	=          +0,50 Punkte
+Elfmeter geh.	        =          +3,00 Punkte
+Fehler führt  Schuss	=           -1,00 Punkte
+Fehler führte zu Tor =	     -2,00 Punkte
+			
+Foulspiel:
+Fouls gezogen	        =	     +0,50 Punkte
+Fouls begangen	=	     -0,25 Punkte
+Gelbe Karten	        =	     -0,50 Punkte
+Gelb-Rote Karten	=	      -1,50 Punkte
+Rote Karten	        =	      -3,00 Punkte
+Elfmeter verursacht	=	       -1,50 Punkte
+
+Spieler des Spiels       =           +2,00 Punkte
+
+Please note that the Spieler des Spiels points will be determined from an external source after all the games are over - thus, there could be added points at the end of a Spieltag.
+
+Bonus:
+Kapitän                      =           Rohpunkte mal 1,5
+HotTake (3% Pickrate) =           Rohpunkte mal 1,5
+
+
+Matchpoints (what determines each Head to Head outcome): 1st Matchpoint at 100 Punkte, 2nd Matchpoint at 111 Punkte, then another Matchpoint every 11 Punkte (i.e., at 122, 133, 144 etc.)
+
+

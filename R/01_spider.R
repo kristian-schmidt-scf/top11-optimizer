@@ -1,0 +1,156 @@
+library(httr)
+library(jsonlite)
+library(purrr)
+library(dplyr)
+
+`%||%` <- function(a, b) if (!is.null(a)) a else b
+
+# ---- Auth (sourced from untracked file) ----
+# Copy R/auth.R.example -> R/auth.R and fill in your session credentials.
+auth_file <- here::here("R", "auth.R")
+if (!file.exists(auth_file)) stop("R/auth.R not found — copy auth.R.example and add credentials.")
+source(auth_file)
+
+HEADERS <- add_headers(
+  "accept"           = "application/json",
+  "origin"           = "https://game.manager-united.de",
+  "referer"          = "https://game.manager-united.de/",
+  "x-requested-with" = "XMLHttpRequest",
+  "x-xsrf-token"     = XSRF_TOKEN,
+  "user-agent"       = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+)
+
+BASE           <- "https://api.manager-united.de/api/v1"
+CHECKPOINT_DIR <- here::here("data", "raw", "checkpoints")
+dir.create(CHECKPOINT_DIR, recursive = TRUE, showWarnings = FALSE)
+
+# ---- HTTP helper ----
+api_get <- function(url, query = NULL) {
+  r            <- GET(url, query = query, HEADERS, set_cookies(.cookies = COOKIES))
+  content_type <- headers(r)[["content-type"]] %||% ""
+  is_json      <- grepl("application/json", content_type, fixed = TRUE)
+
+  if (status_code(r) == 200 && is_json) {
+    fromJSON(content(r, as = "text", encoding = "UTF-8"), simplifyVector = FALSE)
+  } else if (status_code(r) == 200 && !is_json) {
+    message("AUTH EXPIRED (HTML returned with 200) — stopping. Refresh cookies and re-run.")
+    "AUTH_EXPIRED"
+  } else if (status_code(r) == 404) {
+    NULL  # no stats for this player/matchday — skip silently
+  } else {
+    message("  FAILED ", status_code(r), " : ", url, " | query: ",
+            paste(names(query), query, sep = "=", collapse = "&"))
+    NULL
+  }
+}
+
+# ---- Step 1: fetch matchday IDs ----
+matchdays_raw <- api_get(paste0(BASE, "/seasons/9/matchdays"))
+if (identical(matchdays_raw, "AUTH_EXPIRED") || is.null(matchdays_raw))
+  stop("Cannot fetch matchdays — refresh cookies first.")
+
+matchday_ids <- map_int(matchdays_raw$matchdays, ~ .x$id)
+message("Matchdays found: ", length(matchday_ids))
+
+# ---- Step 2: skip already-checkpointed matchdays ----
+completed <- list.files(CHECKPOINT_DIR, pattern = "^md_\\d+\\.rds$") |>
+  sub("md_(\\d+)\\.rds", "\\1", x = _) |>
+  as.integer()
+
+remaining <- setdiff(matchday_ids, completed)
+message("Already completed: ", length(completed), " | Remaining: ", length(remaining))
+
+# ---- Step 3: scrape remaining matchdays ----
+for (md_id in remaining) {
+  message("\n=== Matchday ", md_id, " ===")
+  md_stats    <- list()
+  auth_failed <- FALSE
+
+  matchups <- api_get(paste0(BASE, "/matchups"), query = list(matchday_id = md_id))
+  if (identical(matchups, "AUTH_EXPIRED")) break
+  if (is.null(matchups)) next
+
+  for (game in matchups$games) {
+    if (auth_failed) break
+    game_id <- game$game_id
+    teams <- list(
+      list(team_id = game$home_team$id, team_name = game$home_team$name),
+      list(team_id = game$away_team$id, team_name = game$away_team$name)
+    )
+
+    for (team in teams) {
+      if (auth_failed) break
+
+      lineup <- api_get(
+        paste0(BASE, "/matchups/team-lineup"),
+        query = list(team_id = team$team_id, game_id = game_id)
+      )
+      if (identical(lineup, "AUTH_EXPIRED")) { auth_failed <- TRUE; break }
+      if (is.null(lineup)) next
+
+      for (p in lineup$players) {
+        stats <- api_get(
+          paste0(BASE, "/players/profile/matchday"),
+          query = list(player_id = p$player_id, matchday_id = md_id)
+        )
+        if (identical(stats, "AUTH_EXPIRED")) { auth_failed <- TRUE; break }
+        if (is.null(stats)) next
+
+        breakdown <- stats$breakdown
+        metrics   <- keep(breakdown, ~ .x$type == "metric")
+        total     <- keep(breakdown, ~ .x$type == "totalpoints")
+
+        rows <- map_dfr(metrics, ~ tibble(
+          matchday_id   = md_id,
+          game_id       = game_id,
+          player_id     = stats$player$id,
+          first_name    = stats$player$first_name,
+          last_name     = stats$player$last_name,
+          position      = stats$player$position,
+          team_id       = team$team_id,
+          team_name     = team$team_name,
+          is_substitute = p$is_substitute,
+          metric_id     = .x$rating_metric_id,
+          metric_label  = .x$label,
+          value         = .x$value,
+          pp            = .x$pp,
+          points        = .x$points,
+          total_points  = if (length(total) > 0) total[[1]]$value else NA_real_
+        ))
+
+        md_stats <- c(md_stats, list(rows))
+        Sys.sleep(0.3)
+      }
+      message("  Game ", game_id, " | ", team$team_name, ": ", length(lineup$players), " players")
+    }
+  }
+
+  if (length(md_stats) > 0) {
+    saveRDS(
+      bind_rows(md_stats),
+      file.path(CHECKPOINT_DIR, paste0("md_", md_id, ".rds"))
+    )
+    message("  Checkpoint saved: md_", md_id, ".rds")
+  }
+
+  if (auth_failed) {
+    message("AUTH EXPIRED — stopping. Refresh cookies and re-run.")
+    break
+  }
+}
+
+# ---- Step 4: combine checkpoints ----
+checkpoint_files <- list.files(CHECKPOINT_DIR, pattern = "^md_\\d+\\.rds$", full.names = TRUE)
+
+if (length(checkpoint_files) > 0) {
+  df <- map(checkpoint_files, readRDS) |> bind_rows()
+  out_rds <- here::here("data", "processed", "all_players.rds")
+  out_csv <- here::here("data", "processed", "all_players.csv")
+  saveRDS(df, out_rds)
+  write.csv(df, out_csv, row.names = FALSE)
+  message("\nDone. Rows: ", nrow(df),
+          " | Players: ", n_distinct(df$player_id),
+          " | Matchdays: ", n_distinct(df$matchday_id))
+} else {
+  message("No checkpoints found — nothing to combine.")
+}

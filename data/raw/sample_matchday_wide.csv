@@ -1,0 +1,280 @@
+"matchday_id","game_id","player_id","first_name","last_name","position","team_id","team_name","is_substitute","total_points"
+100,1399435,863,"Nicolas","Jackson","F",157,"FC Bayern München",FALSE,20.72
+100,1399435,801,"Luis","Díaz","M",157,"FC Bayern München",FALSE,15.15
+100,1399435,305,"Jamal","Musiala","M",157,"FC Bayern München",FALSE,13.15
+100,1399435,802,"Lennart","Karl","M",157,"FC Bayern München",FALSE,10.65
+100,1399435,310,"Leon","Goretzka","M",157,"FC Bayern München",FALSE,17.07
+100,1399435,293,"Joshua","Kimmich","M",157,"FC Bayern München",FALSE,13.25
+100,1399435,510,"Tom","Bischof","M",157,"FC Bayern München",FALSE,16.41
+100,1399435,295,"Min-Jae","Kim","D",157,"FC Bayern München",FALSE,16.61
+100,1399435,300,"Dayot","Upamecano","D",157,"FC Bayern München",FALSE,7.52
+100,1399435,314,"Konrad","Laimer","D",157,"FC Bayern München",FALSE,18.54
+100,1399435,290,"Manuel","Neuer","G",157,"FC Bayern München",FALSE,5.61
+100,1399435,298,"Raphael","Guerreiro","D",157,"FC Bayern München",TRUE,2.55
+100,1399435,897,"David","Santos Daiber","M",157,"FC Bayern München",TRUE,1.73
+100,1399435,301,"Josip","Stanisic","D",157,"FC Bayern München",TRUE,5.45
+100,1399435,602,"Jonas","Urbig","G",157,"FC Bayern München",TRUE,8.81
+100,1399435,547,"Haris","Tabakovic","F",163,"Borussia Mönchengladbach",FALSE,8.13
+100,1399435,920,"Hugo","Bolin","M",163,"Borussia Mönchengladbach",FALSE,8.31
+100,1399435,129,"Franck","Honorat","M",163,"Borussia Mönchengladbach",FALSE,3.13
+100,1399435,707,"Jens","Castrop","M",163,"Borussia Mönchengladbach",FALSE,6.99
+100,1399435,127,"Kevin","Stöger","M",163,"Borussia Mönchengladbach",FALSE,12.24
+100,1399435,128,"Rocco","Reitz","M",163,"Borussia Mönchengladbach",FALSE,-0.11
+100,1399435,122,"Joe","Scally","D",163,"Borussia Mönchengladbach",FALSE,8.21
+100,1399435,708,"Kevin","Diks","D",163,"Borussia Mönchengladbach",FALSE,8.87
+100,1399435,119,"Nico","Elvedi","D",163,"Borussia Mönchengladbach",FALSE,8.4
+100,1399435,133,"Philipp","Sander","M",163,"Borussia Mönchengladbach",FALSE,10.56
+100,1399435,114,"Moritz","Nicolas","G",163,"Borussia Mönchengladbach",FALSE,6.82
+100,1399435,124,"Fabio","Chiarodia","D",163,"Borussia Mönchengladbach",TRUE,6.89
+100,1399435,57,"Shuto","Machino","F",163,"Borussia Mönchengladbach",TRUE,10.36
+100,1399435,796,"Wael","Mohya","M",163,"Borussia Mönchengladbach",TRUE,9.06
+100,1399435,125,"Lukas ","Ullrich","D",163,"Borussia Mönchengladbach",TRUE,3.03
+100,1399429,429,"Igor","Matanovic","F",160,"Sport-Club Freiburg",FALSE,11.58
+100,1399429,610,"Niklas","Beste","M",160,"Sport-Club Freiburg",FALSE,13.65
+100,1399429,715,"Yuito","Suzuki","M",160,"Sport-Club Freiburg",FALSE,12.8
+100,1399429,456,"Johan","Manzambi","M",160,"Sport-Club Freiburg",FALSE,11.86
+100,1399429,447,"Vincenzo","Grifo","M",160,"Sport-Club Freiburg",FALSE,10.07
+100,1399429,449,"Maximilian","Eggestein","M",160,"Sport-Club Freiburg",FALSE,13.06
+100,1399429,435,"Matthias","Ginter","D",160,"Sport-Club Freiburg",FALSE,12.5
+100,1399429,437,"Christian","Günter","D",160,"Sport-Club Freiburg",FALSE,6.76
+100,1399429,177,"Philipp","Treu","D",160,"Sport-Club Freiburg",FALSE,21.47
+100,1399429,443,"Bruno","Ogbus","D",160,"Sport-Club Freiburg",FALSE,11.93
+100,1399429,432,"Noah","Atubolu","G",160,"Sport-Club Freiburg",FALSE,6.25
+100,1399429,634,"Derry","Scherhant","M",160,"Sport-Club Freiburg",TRUE,9.62
+100,1399429,459,"Lucas","Höler","F",160,"Sport-Club Freiburg",TRUE,1.04
+100,1399429,714,"Cyriaque","Irié","M",160,"Sport-Club Freiburg",TRUE,2.99
+100,1399429,441,"Jordy","Makengo","D",160,"Sport-Club Freiburg",TRUE,4.86
+100,1399429,752,"Christian","Kofane","F",168,"Bayer 04 Leverkusen",FALSE,16.98
+100,1399429,110,"Martin","Terrier","M",168,"Bayer 04 Leverkusen",FALSE,17.09
+100,1399429,750,"Ibrahim","Maza","M",168,"Bayer 04 Leverkusen",FALSE,4.87
+100,1399429,103,"Aleix","Garcia","M",168,"Bayer 04 Leverkusen",FALSE,11.27
+100,1399429,88,"Alejandro","Grimaldo","D",168,"Bayer 04 Leverkusen",FALSE,14.04
+100,1399429,857,"Ezequiel","Fernández","M",168,"Bayer 04 Leverkusen",FALSE,10.46
+100,1399429,810,"Ernest","Poku","M",168,"Bayer 04 Leverkusen",FALSE,15.03
+100,1399429,102,"Robert ","Andrich","M",168,"Bayer 04 Leverkusen",FALSE,8.81
+100,1399429,92,"Edmond","Tapsoba","D",168,"Bayer 04 Leverkusen",FALSE,8.83
+100,1399429,747,"Jarell","Quansah","D",168,"Bayer 04 Leverkusen",FALSE,8.02
+100,1399429,808,"Janis","Blaswich","G",168,"Bayer 04 Leverkusen",FALSE,12.18
+100,1399429,749,"Malik","Tillman","M",168,"Bayer 04 Leverkusen",TRUE,2.13
+100,1399429,328,"Tim","Oermann","D",168,"Bayer 04 Leverkusen",TRUE,1.19
+100,1399429,100,"Exequiel","Palacios","M",168,"Bayer 04 Leverkusen",TRUE,-0.2
+100,1399429,880,"Montrell","Culbreath","M",168,"Bayer 04 Leverkusen",TRUE,0.13
+100,1399432,921,"Sheraldo","Becker","F",164,"1. FSV Mainz 05",FALSE,16.98
+100,1399432,39,"Phillip","Tietz","F",164,"1. FSV Mainz 05",FALSE,13.11
+100,1399432,149,"Phillipp","Mwene","D",164,"1. FSV Mainz 05",FALSE,12.76
+100,1399432,150,"Silvan","Widmer","D",164,"1. FSV Mainz 05",FALSE,5.37
+100,1399432,159,"Jae-Sung","Lee","M",164,"1. FSV Mainz 05",FALSE,16.72
+100,1399432,161,"Paul","Nebel","M",164,"1. FSV Mainz 05",FALSE,13.47
+100,1399432,160,"Kaishu","Sano","M",164,"1. FSV Mainz 05",FALSE,8.84
+100,1399432,155,"Danny","da Costa","D",164,"1. FSV Mainz 05",FALSE,25.16
+100,1399432,148,"Dominik","Kohr","D",164,"1. FSV Mainz 05",FALSE,12.5
+100,1399432,910,"Stefan","Posch ","D",164,"1. FSV Mainz 05",FALSE,7.01
+100,1399432,144,"Daniel","Batz","G",164,"1. FSV Mainz 05",FALSE,9.43
+100,1399432,166,"Armindo","Sieb","F",164,"1. FSV Mainz 05",TRUE,0.02
+100,1399432,853,"William","Bøving","F",164,"1. FSV Mainz 05",TRUE,1.83
+100,1399432,152,"Nikolas","Veratschnig","D",164,"1. FSV Mainz 05",TRUE,0.54
+100,1399432,829,"Katompa Mvumpa","Silas","M",164,"1. FSV Mainz 05",TRUE,0.29
+100,1399432,168,"Nelson","Weiper","F",164,"1. FSV Mainz 05",TRUE,3.81
+100,1399432,222,"Jamie","Leweling","M",172,"VfB Stuttgart",FALSE,6.83
+100,1399432,212,"Angelo","Stiller","M",172,"VfB Stuttgart",FALSE,8.62
+100,1399432,221,"Ermedin","Demirovic","F",172,"VfB Stuttgart",FALSE,9.47
+100,1399432,211,"Chris","Führich","M",172,"VfB Stuttgart",FALSE,7.84
+100,1399432,540,"Deniz","Undav","F",172,"VfB Stuttgart",FALSE,11.6
+100,1399432,214,"Atakan","Karazor","M",172,"VfB Stuttgart",FALSE,7.11
+100,1399432,201,"Maximilian","Mittelstädt","D",172,"VfB Stuttgart",FALSE,11.6
+100,1399432,202,"Jeff","Chabot","D",172,"VfB Stuttgart",FALSE,13.34
+100,1399432,625,"Lorenz","Assignon","D",172,"VfB Stuttgart",FALSE,9
+100,1399432,616,"Luca","Jaquez","D",172,"VfB Stuttgart",FALSE,11.96
+100,1399432,198,"Alexander","Nübel","G",172,"VfB Stuttgart",FALSE,11.41
+100,1399432,205,"Ramon","Hendriks","D",172,"VfB Stuttgart",TRUE,0.59
+100,1399432,288,"Tiago","Tomas","M",172,"VfB Stuttgart",TRUE,5.67
+100,1399432,885,"Jeremy","Arévalo","F",172,"VfB Stuttgart",TRUE,1.91
+100,1399432,220,"Nikolas","Nartey","M",172,"VfB Stuttgart",TRUE,2.87
+100,1399432,618,"Finn","Jeltsch","D",172,"VfB Stuttgart",TRUE,1.65
+100,1399434,531,"Antonio","Nusa","F",173,"RB Leipzig",FALSE,11.63
+100,1399434,831,"José Cardoso da Cruz","Rômulo","F",173,"RB Leipzig",FALSE,8.91
+100,1399434,710,"Yan","Diomande","F",173,"RB Leipzig",FALSE,24.11
+100,1399434,72,"Christoph","Baumgartner","M",173,"RB Leipzig",FALSE,5.44
+100,1399434,75,"Nicolas","Seiwald","M",173,"RB Leipzig",FALSE,12.03
+100,1399434,915,"Brajan","Gruda","F",173,"RB Leipzig",FALSE,6.42
+100,1399434,64,"Willi","Orban","D",173,"RB Leipzig",FALSE,18.56
+100,1399434,65,"David","Raum","D",173,"RB Leipzig",FALSE,17.56
+100,1399434,276,"Ridle","Baku","M",173,"RB Leipzig",FALSE,7.77
+100,1399434,67,"Castello","Lukeba","D",173,"RB Leipzig",FALSE,17.09
+100,1399434,62,"Maarten","Vandevoordt","G",173,"RB Leipzig",FALSE,24.77
+100,1399434,712,"Ezechiel","Banzuzi","M",173,"RB Leipzig",TRUE,3.11
+100,1399434,711,"Johan","Bakayoko","F",173,"RB Leipzig",TRUE,2.75
+100,1399434,852,"Conrad","Harder","F",173,"RB Leipzig",TRUE,7.86
+100,1399434,619,"Tidiam","Gomis","F",173,"RB Leipzig",TRUE,0.24
+100,1399434,66,"Benjamin","Henrichs","D",173,"RB Leipzig",TRUE,3.54
+100,1399434,902,"Rodrigo","Ribeiro","F",170,"FC Augsburg",FALSE,7.65
+100,1399434,29,"Mert","Kömür","M",170,"FC Augsburg",FALSE,5.94
+100,1399434,24,"Kristijan","Jakic","M",170,"FC Augsburg",FALSE,6.65
+100,1399434,693,"Han-Noah","Massengo","M",170,"FC Augsburg",FALSE,9.38
+100,1399434,215,"Fabian","Rieder","M",170,"FC Augsburg",FALSE,19.91
+100,1399434,4,"Keven","K.Schlotterbeck","D",170,"FC Augsburg",FALSE,5.88
+100,1399434,560,"Arthur","Chaves","D",170,"FC Augsburg",FALSE,9.77
+100,1399434,575,"Noahkai","Banks","D",170,"FC Augsburg",FALSE,9.08
+100,1399434,2,"Finn","Dahmen","G",170,"FC Augsburg",FALSE,19.29
+100,1399434,692,"Robin","Fellhauer","M",170,"FC Augsburg",FALSE,15.74
+100,1399434,16,"Dimitrios","Giannoulis","D",170,"FC Augsburg",FALSE,14.31
+100,1399434,839,"Anton","Kade","M",170,"FC Augsburg",TRUE,5.13
+100,1399434,27,"Elvis","Rexhbecaj","M",170,"FC Augsburg",TRUE,1.1
+100,1399434,35,"Marius","Wolf","D",170,"FC Augsburg",TRUE,3.9
+100,1399434,904,"Tim","Schnitzer","D",170,"FC Augsburg",TRUE,0.9
+100,1399434,458,"Michael","Gregoritsch","F",170,"FC Augsburg",TRUE,1.07
+100,1399436,487,"Marvin","Pieringer","F",180,"1. FC Heidenheim 1846",FALSE,0.97
+100,1399436,28,"Niklas","Dorsch","M",180,"1. FC Heidenheim 1846",FALSE,7.27
+100,1399436,475,"Jan","Schöppner","M",180,"1. FC Heidenheim 1846",FALSE,8.43
+100,1399436,466,"Patrick","Mainka","D",180,"1. FC Heidenheim 1846",FALSE,13.91
+100,1399436,468,"Benedikt","Gimber","D",180,"1. FC Heidenheim 1846",FALSE,6.96
+100,1399436,726,"Hennes","Behrens","D",180,"1. FC Heidenheim 1846",FALSE,14.5
+100,1399436,614,"Diant","Ramaj","G",180,"1. FC Heidenheim 1846",FALSE,10.21
+100,1399436,467,"Omar Haktab","Traoré","D",180,"1. FC Heidenheim 1846",FALSE,7.42
+100,1399436,481,"Luca","Kerber","M",180,"1. FC Heidenheim 1846",FALSE,22.22
+100,1399436,489,"Mathias","Honsak","F",180,"1. FC Heidenheim 1846",FALSE,5.37
+100,1399436,577,"Budu","Zivzivadze","F",180,"1. FC Heidenheim 1846",FALSE,11.02
+100,1399436,478,"Sirlord","S. Conteh","M",180,"1. FC Heidenheim 1846",TRUE,7.02
+100,1399436,901,"Christian Joe","C. Conteh","F",180,"1. FC Heidenheim 1846",TRUE,3.45
+100,1399436,470,"Marnon","Busch","D",180,"1. FC Heidenheim 1846",TRUE,1.61
+100,1399436,457,"Eren","Dinkci","M",180,"1. FC Heidenheim 1846",TRUE,4.53
+100,1399436,491,"Stefan","Schimmer","F",180,"1. FC Heidenheim 1846",TRUE,1.13
+100,1399436,513,"Andrej","Kramaric","M",167,"TSG Hoffenheim",FALSE,8.86
+100,1399436,730,"Fisnik","Asllani","F",167,"TSG Hoffenheim",FALSE,11.38
+100,1399436,727,"Leon","Avdullahu","M",167,"TSG Hoffenheim",FALSE,8.09
+100,1399436,728,"Wouter","Burger","M",167,"TSG Hoffenheim",FALSE,7.58
+100,1399436,611,"Bazoumana ","Touré","M",167,"TSG Hoffenheim",FALSE,11.25
+100,1399436,324,"F.","Bernardo","D",167,"TSG Hoffenheim",FALSE,12.52
+100,1399436,797,"Vladimir","Coufal","D",167,"TSG Hoffenheim",FALSE,6.38
+100,1399436,496,"Ozan","Kabak","D",167,"TSG Hoffenheim",FALSE,9.29
+100,1399436,840,"Albian","Hajdari","D",167,"TSG Hoffenheim",FALSE,7.76
+100,1399436,492,"Oliver","Baumann","G",167,"TSG Hoffenheim",FALSE,9.15
+100,1399436,535,"Alexander","Prass","D",167,"TSG Hoffenheim",FALSE,33.71
+100,1399436,505,"Grischa","Prömel","M",167,"TSG Hoffenheim",TRUE,4.7
+100,1399436,549,"Robin","Hranac","D",167,"TSG Hoffenheim",TRUE,1.01
+100,1399436,512,"Muhammed","Damar","M",167,"TSG Hoffenheim",TRUE,1.08
+100,1399436,551,"Valentin","Gendrey","D",167,"TSG Hoffenheim",TRUE,0.56
+100,1399436,731,"Tim","Lemperle","F",167,"TSG Hoffenheim",TRUE,8.22
+100,1399437,740,"Dzenan","Pejcinovic","F",161,"VfL Wolfsburg",FALSE,5.21
+100,1399437,866,"Christian","Eriksen","M",161,"VfL Wolfsburg",FALSE,13.94
+100,1399437,277,"Yannick","Gerhardt","M",161,"VfL Wolfsburg",FALSE,8.81
+100,1399437,264,"Moritz","Jenz","D",161,"VfL Wolfsburg",FALSE,4.78
+100,1399437,572,"Konstantinos","Koulierakis","D",161,"VfL Wolfsburg",FALSE,16.8
+100,1399437,95,"Jeanuel","Belocian","D",161,"VfL Wolfsburg",FALSE,7.33
+100,1399437,258,"Kamil","Grabara","G",161,"VfL Wolfsburg",FALSE,9.38
+100,1399437,917,"Jonas","Adjetey","D",161,"VfL Wolfsburg",FALSE,11.12
+100,1399437,875,"Jan","Bürger","D",161,"VfL Wolfsburg",FALSE,8.33
+100,1399437,735,"Vini","Souza","M",161,"VfL Wolfsburg",FALSE,12.5
+100,1399437,738,"Jesper","Lindström","M",161,"VfL Wolfsburg",FALSE,2.93
+100,1399437,906,"Kento","Shiogai","F",161,"VfL Wolfsburg",TRUE,0.63
+100,1399437,285,"Mohammed","Amoura","F",161,"VfL Wolfsburg",TRUE,3.15
+100,1399437,861,"Adam","Daghim","F",161,"VfL Wolfsburg",TRUE,3.24
+100,1399437,274,"Lovro","Majer","M",161,"VfL Wolfsburg",TRUE,3.56
+100,1399437,272,"Maximilian","Arnold","M",161,"VfL Wolfsburg",TRUE,2.79
+100,1399437,650,"Jean-Luc","Dompé","F",224,"Hamburger SV",FALSE,18.74
+100,1399437,656,"Ransford","Königsdörffer","F",224,"Hamburger SV",FALSE,11.33
+100,1399437,919,"Philip","Otele","F",224,"Hamburger SV",FALSE,7.95
+100,1399437,641,"William","Mikelbrencis","D",224,"Hamburger SV",FALSE,14.15
+100,1399437,849,"Albert","Sambi Lokonga","M",224,"Hamburger SV",FALSE,13.67
+100,1399437,49,"Nicolai","Remberg","M",224,"Hamburger SV",FALSE,9.83
+100,1399437,639,"Miro","Muheim","D",224,"Hamburger SV",FALSE,13.71
+100,1399437,631,"Jordan","Torunarigha","D",224,"Hamburger SV",FALSE,11.06
+100,1399437,844,"Luka","Vuskovic","D",224,"Hamburger SV",FALSE,24.04
+100,1399437,643,"Daniel","Elfadli","M",224,"Hamburger SV",FALSE,0.16
+100,1399437,628,"Daniel","Heuer Fernandes","G",224,"Hamburger SV",FALSE,14.55
+100,1399437,84,"Yussuf","Poulsen","F",224,"Hamburger SV",TRUE,2.4
+100,1399437,805,"Giorgi","Gocholeishvili","D",224,"Hamburger SV",TRUE,1.97
+100,1399437,809,"Warmed","Omari","D",224,"Hamburger SV",TRUE,7.06
+100,1399437,891,"Damion","Downs","F",224,"Hamburger SV",TRUE,0.5
+100,1399437,856,"Fabio","Vieira","M",224,"Hamburger SV",TRUE,2.3
+100,1399431,684,"Ragnar","Ache","F",223,"1. FC Köln	",FALSE,12.45
+100,1399431,682,"Said","S.El Mala","M",223,"1. FC Köln	",FALSE,7.83
+100,1399431,279,"Jakub","Kaminski","M",223,"1. FC Köln	",FALSE,11.82
+100,1399431,798,"Kristoffer","Lund","D",223,"1. FC Köln	",FALSE,21.13
+100,1399431,162,"Tom ","Krauß","M",223,"1. FC Köln	",FALSE,8.36
+100,1399431,673,"Eric","Martel","M",223,"1. FC Köln	",FALSE,14.55
+100,1399431,820,"Rav","van den Berg","D",223,"1. FC Köln	",FALSE,8.45
+100,1399431,890,"Jahmai","Simpson-Pusey","D",223,"1. FC Köln	",FALSE,0.14
+100,1399431,661,"Marvin","Schwäbe","G",223,"1. FC Köln	",FALSE,11.29
+100,1399431,676,"Ísak","Jóhannesson","M",223,"1. FC Köln	",FALSE,6.57
+100,1399431,918,"Youssoupha","Niang","F",223,"1. FC Köln	",FALSE,12.17
+100,1399431,807,"Cenk","Özkacar","D",223,"1. FC Köln	",TRUE,6.69
+100,1399431,516,"Marius","Bülter","F",223,"1. FC Köln	",TRUE,1.02
+100,1399431,667,"Dominique","Heintz","D",223,"1. FC Köln	",TRUE,-0.55
+100,1399431,877,"Cenny","Neumann","D",223,"1. FC Köln	",TRUE,0.23
+100,1399431,681,"Linton","Maina","M",223,"1. FC Köln	",TRUE,0.87
+100,1399431,386,"Julian","Brandt","M",165,"Borussia Dortmund",FALSE,8.14
+100,1399431,528,"Maximilian","Beier","F",165,"Borussia Dortmund",FALSE,15.46
+100,1399431,617,"Daniel","Svensson","D",165,"Borussia Dortmund",FALSE,11.03
+100,1399431,389,"Felix","Nmecha","M",165,"Borussia Dortmund",FALSE,8.48
+100,1399431,382,"Julian","Ryerson","D",165,"Borussia Dortmund",FALSE,1.94
+100,1399431,380,"Nico","N.Schlotterbeck","D",165,"Borussia Dortmund",FALSE,14.33
+100,1399431,379,"Waldemar","Anton","D",165,"Borussia Dortmund",FALSE,9.44
+100,1399431,376,"Gregor","Kobel","G",165,"Borussia Dortmund",FALSE,19.01
+100,1399431,387,"Marcel","Sabitzer","M",165,"Borussia Dortmund",FALSE,11.91
+100,1399431,395,"Serhou","Guirassy","F",165,"Borussia Dortmund",FALSE,10.55
+100,1399431,383,"Ramy","Bensebaini","D",165,"Borussia Dortmund",FALSE,13.42
+100,1399431,848,"Fabio","Silva","F",165,"Borussia Dortmund",TRUE,9.39
+100,1399431,524,"Yan","Couto","D",165,"Borussia Dortmund",TRUE,3.41
+100,1399431,635,NA,"Jobe","M",165,"Borussia Dortmund",TRUE,0.6
+100,1399431,398,"Karim","Adeyemi","F",165,"Borussia Dortmund",TRUE,0.66
+100,1399431,381,"Niklas","Süle","D",165,"Borussia Dortmund",TRUE,1.17
+100,1399433,196,"Danel","Sinani","M",186,"FC St. Pauli",FALSE,14.64
+100,1399433,760,"Mathias","Pereira Lage","M",186,"FC St. Pauli",FALSE,12.66
+100,1399433,759,"Joel Chima","Fujita","M",186,"FC St. Pauli",FALSE,8.39
+100,1399433,756,"Arkadiusz","Pyrka","D",186,"FC St. Pauli",FALSE,14.02
+100,1399433,184,"Jackson","Irvine","M",186,"FC St. Pauli",FALSE,9.21
+100,1399433,583,"James","Sands","M",186,"FC St. Pauli",FALSE,6.19
+100,1399433,175,"Manolis","Saliakas","D",186,"FC St. Pauli",FALSE,4.52
+100,1399433,887,"Tomoya","Ando","D",186,"FC St. Pauli",FALSE,7.83
+100,1399433,173,"Eric","Smith","D",186,"FC St. Pauli",FALSE,12.92
+100,1399433,174,"Hauke","Wahl","D",186,"FC St. Pauli",FALSE,7.82
+100,1399433,169,"Nikola","Vasilj","G",186,"FC St. Pauli",FALSE,8.76
+100,1399433,178,"Lars","Ritzka","D",186,"FC St. Pauli",TRUE,5.04
+100,1399433,186,"Connor","Metcalfe","M",186,"FC St. Pauli",TRUE,0.63
+100,1399433,181,"Adam","Dzwigala","D",186,"FC St. Pauli",TRUE,3.96
+100,1399433,164,"Jonathan","Burkardt","F",169,"Eintracht Frankfurt",FALSE,5.17
+100,1399433,431,"Jean-Matteo","Bahoya","M",169,"Eintracht Frankfurt",FALSE,8.46
+100,1399433,423,"Fares","Chaibi","M",169,"Eintracht Frankfurt",FALSE,8.09
+100,1399433,894,"Arnaud","Kalimuendo","F",169,"Eintracht Frankfurt",FALSE,5.07
+100,1399433,420,"Hugo","Larsson","M",169,"Eintracht Frankfurt",FALSE,14.27
+100,1399433,414,"Nathaniel","Brown","D",169,"Eintracht Frankfurt",FALSE,8.05
+100,1399433,407,"Robin","Koch","D",169,"Eintracht Frankfurt",FALSE,11.18
+100,1399433,410,"Aurele","Amenda","D",169,"Eintracht Frankfurt",FALSE,20.97
+100,1399433,417,"Nnamdi","Collins","D",169,"Eintracht Frankfurt",FALSE,19.97
+100,1399433,348,"Michael","Zetterer","G",169,"Eintracht Frankfurt",FALSE,13.91
+100,1399433,425,"Oscar","Höjlund","M",169,"Eintracht Frankfurt",FALSE,9.02
+100,1399433,446,"Ritsu","Doan","M",169,"Eintracht Frankfurt",TRUE,0.8
+100,1399433,888,"Ayoube","Amaimouni-Echghouyab","M",169,"Eintracht Frankfurt",TRUE,0.6
+100,1399433,932,"Love","Arrhov ","M",169,"Eintracht Frankfurt",TRUE,0.36
+100,1399430,695,"Ilyas","Ansah","F",182,"1. FC Union Berlin",FALSE,6.51
+100,1399430,569,"Derrick","Köhn","D",182,"1. FC Union Berlin",FALSE,21.18
+100,1399430,249,"Aljoscha","Kemlein","M",182,"1. FC Union Berlin",FALSE,3.5
+100,1399430,244,"Rani","Khedira","M",182,"1. FC Union Berlin",FALSE,7.04
+100,1399430,501,"Stanley","Nsoki","D",182,"1. FC Union Berlin",FALSE,8.22
+100,1399430,236,"Leopold","Querfeld","D",182,"1. FC Union Berlin",FALSE,5.73
+100,1399430,234,"Danilho","Doekhi","D",182,"1. FC Union Berlin",FALSE,5.44
+100,1399430,229,"Frederik","Rönnow","G",182,"1. FC Union Berlin",FALSE,6.14
+100,1399430,246,"Andras","Schäfer","M",182,"1. FC Union Berlin",FALSE,-0.45
+100,1399430,247,"Janik","Haberer","M",182,"1. FC Union Berlin",FALSE,7.89
+100,1399430,566,"Andrej","Ilic","F",182,"1. FC Union Berlin",FALSE,4.67
+100,1399430,240,"Christopher","Trimmel","D",182,"1. FC Union Berlin",TRUE,1.23
+100,1399430,375,"Oliver","Burke","F",182,"1. FC Union Berlin",TRUE,0.38
+100,1399430,552,"Woo-yeong","Jeong","M",182,"1. FC Union Berlin",TRUE,-1.63
+100,1399430,250,"Tim","Skarke","F",182,"1. FC Union Berlin",TRUE,2.85
+100,1399430,359,"Romano","Schmid","M",162,"SV Werder Bremen",FALSE,8.14
+100,1399430,371,"Marco","Grüll","M",162,"SV Werder Bremen",FALSE,13.73
+100,1399430,865,"Cameron","Puertas","M",162,"SV Werder Bremen",FALSE,19.28
+100,1399430,360,"Senne","Lynen","M",162,"SV Werder Bremen",FALSE,10.32
+100,1399430,361,"Jens","Stage","M",162,"SV Werder Bremen",FALSE,18.54
+100,1399430,364,"Olivier","Deman","D",162,"SV Werder Bremen",FALSE,21.95
+100,1399430,351,"Marco","Friedl","D",162,"SV Werder Bremen",FALSE,14.87
+100,1399430,353,"Niklas","Stark","D",162,"SV Werder Bremen",FALSE,4.88
+100,1399430,841,"Yukinari","Sugawara","D",162,"SV Werder Bremen",FALSE,11.54
+100,1399430,349,"Mio","Backhaus","G",162,"SV Werder Bremen",FALSE,7.47
+100,1399430,372,"Keke","Topp","F",162,"SV Werder Bremen",FALSE,4.9
+100,1399430,362,"Leonardo","Bittencourt","M",162,"SV Werder Bremen",TRUE,11.06
+100,1399430,370,"Justin","Njinmah","M",162,"SV Werder Bremen",TRUE,-0.05
+100,1399430,358,"Julian","Malatini","D",162,"SV Werder Bremen",TRUE,4.88
+100,1399430,845,"Isaac","Schmidt","D",162,"SV Werder Bremen",TRUE,0.44
+100,1399430,723,"Patrice ","Covic","M",162,"SV Werder Bremen",TRUE,7.7
