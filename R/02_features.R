@@ -8,18 +8,25 @@ library(here)
 players_long <- readRDS(here("data", "processed", "all_players.rds"))
 
 player_md <- players_long |>
-  distinct(matchday_id, game_id, player_id, first_name, last_name,
-           position, team_id, team_name, is_substitute, total_points)
+  group_by(matchday_id, game_id, player_id, first_name, last_name,
+           position, team_id, team_name, is_substitute) |>
+  summarise(
+    total_points = first(total_points),          # API value — includes hot-take ×1.5 when applicable
+    raw_points   = sum(points, na.rm = TRUE),     # sum of metrics only, no multipliers
+    .groups = "drop"
+  )
 
 # ---- 2. Rolling form features ----
+# Use raw_points (not total_points) so the hot-take multiplier in 03_scorer_v1.R
+# is the only place it is applied — total_points already bakes it in.
 player_form <- player_md |>
   arrange(player_id, matchday_id) |>
   group_by(player_id) |>
   mutate(
     n_played  = row_number(),
-    pts_roll3 = slide_dbl(total_points, mean, .before = 2),
-    pts_roll5 = slide_dbl(total_points, mean, .before = 4),
-    pts_wt5   = slide_dbl(total_points,
+    pts_roll3 = slide_dbl(raw_points, mean, .before = 2),
+    pts_roll5 = slide_dbl(raw_points, mean, .before = 4),
+    pts_wt5   = slide_dbl(raw_points,
                            ~ weighted.mean(.x, seq_along(.x)),
                            .before = 4)
   ) |>

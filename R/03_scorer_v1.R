@@ -82,3 +82,4 @@ if (any(shortlist$hot_take, na.rm = TRUE)) {
 } else {
   cat("\nNo hot take candidates found — check that pick_rates.rds is populated.\n")
 }
+

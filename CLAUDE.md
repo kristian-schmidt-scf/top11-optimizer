@@ -82,7 +82,7 @@ Auth expires mid-session — spider handles this gracefully and checkpoints prog
 | `value` | num | Raw stat count |
 | `pp` | num | Points per unit of this metric |
 | `points` | num | value × pp |
-| `total_points` | num | Total matchday points (repeated across metric rows) |
+| `total_points` | num | Total matchday points from API — **includes hot-take ×1.5 multiplier** when applicable; use `raw_points = sum(points)` for pre-multiplier score |
 
 Wide format (one row per player per matchday) available in `sample_matchday_wide.csv`.  
 Season summary (one row per player) available in `sample_season_summary.csv`.
