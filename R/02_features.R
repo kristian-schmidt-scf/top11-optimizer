@@ -46,7 +46,7 @@ if (!file.exists(pick_path)) {
     "Frankfurt",     "Eintracht Frankfurt",
     "Leipzig",       "RB Leipzig",
     "Hoffenheim",    "TSG Hoffenheim",
-    "Freiburg",      "SC Freiburg",
+    "Freiburg",      "Sport-Club Freiburg",
     "Wolfsburg",     "VfL Wolfsburg",
     "Gladbach",      "Borussia Mönchengladbach",
     "Köln",          "1. FC Köln",
@@ -63,38 +63,118 @@ if (!file.exists(pick_path)) {
   if (length(unmapped) > 0)
     warning("PDF team names not in lookup: ", paste(unmapped, collapse = ", "))
 
-  # Build three name keys per API player: last_name, first+last, initial.last
-  api_keys <- player_md |>
+  # Normalize names: German/Nordic romanization first (ä→ae not ä→a),
+  # then TRANSLIT for remaining accents, then strip apostrophes and hyphens
+  norm <- function(x) {
+    x |>
+      str_replace_all(c(
+        "ä" = "ae", "Ä" = "ae", "ö" = "oe", "Ö" = "oe",
+        "ü" = "ue", "Ü" = "ue", "ß" = "ss",
+        "ø" = "oe", "Ø" = "oe", "æ" = "ae", "Æ" = "ae"
+      )) |>
+      iconv(from = "UTF-8", to = "ASCII//TRANSLIT") |>
+      str_replace_all(c("'" = "", "-" = " ")) |>
+      str_to_lower() |>
+      str_squish()
+  }
+
+  # OCR / PDF spelling corrections (wrong → correct after norm)
+  pdf_corrections <- tribble(
+    ~wrong,          ~correct,
+    "advullahu",     "avdullahu",
+    "campell",       "campbell",
+    "chukwiemeka",   "chukwuemeka",
+    "el kannouss",   "el khannous",
+    "gulasci",       "gulacsi",
+    "illic",         "ilic",
+    "kaminiski",     "kaminski",
+    "mikelbrenchis", "mikelbrencis",
+    "quedrago",      "ouedraogo",
+    "viera",         "vieira"
+  )
+
+  # Five name keys per player: last_name, first+last, initial.last,
+  # last word of last_name (Sambi Lokonga → lokonga),
+  # last_name + " " + first_initial + "." (Conteh c. for Chukwuemeka Conteh)
+  # str_squish on team_name handles stray tabs/spaces (e.g. "1. FC Köln\t")
+  base_api <- player_md |>
     distinct(player_id, matchday_id, first_name, last_name, team_name) |>
-    mutate(
-      key_last = str_to_lower(str_squish(last_name)),
-      key_full = str_to_lower(str_squish(paste(first_name, last_name))),
-      key_init = paste0(str_to_lower(str_sub(first_name, 1, 1)), ".",
-                        str_to_lower(str_squish(last_name)))
-    ) |>
-    pivot_longer(starts_with("key_"), names_to = NULL, values_to = "name_key") |>
-    select(player_id, matchday_id, team_name, name_key)
+    mutate(team_name = str_squish(team_name))
+
+  api_keys <- bind_rows(
+    base_api |> mutate(name_key = norm(last_name)),
+    base_api |> mutate(name_key = norm(paste(first_name, last_name))),
+    base_api |> mutate(name_key = paste0(str_to_lower(str_sub(first_name, 1, 1)),
+                                          ".", norm(last_name))),
+    base_api |> mutate(name_key = norm(word(last_name, -1))),
+    base_api |> mutate(name_key = paste0(norm(last_name), " ",
+                                          str_to_lower(str_sub(first_name, 1, 1)), "."))
+  ) |>
+    filter(name_key != "") |>
+    distinct(player_id, matchday_id, team_name, name_key)
 
   pdf_keys <- pick_rates |>
     left_join(team_lookup, by = c("team_name" = "short")) |>
     mutate(
-      name_norm = str_to_lower(str_squish(player_name)),
+      name_norm = norm(player_name),
       team_full = coalesce(full, team_name)
-    )
+    ) |>
+    left_join(pdf_corrections, by = c("name_norm" = "wrong")) |>
+    mutate(name_norm = coalesce(correct, name_norm)) |>
+    select(-correct)
 
-  pick_matched <- pdf_keys |>
+  # Step A: exact matching
+  exact_full <- pdf_keys |>
     inner_join(api_keys,
                by = c("name_norm" = "name_key",
                       "matchday_id",
-                      "team_full" = "team_name")) |>
+                      "team_full" = "team_name"))
+
+  pick_matched <- exact_full |>
     distinct(player_id, matchday_id, pick_rate, started)
+
+  # Step B: Jaro-Winkler fuzzy fallback for remaining unmatched rows
+  # Matches within the same (team, matchday) only to minimise false positives
+  if (!requireNamespace("stringdist", quietly = TRUE)) {
+    message("Install 'stringdist' for fuzzy name matching: install.packages('stringdist')")
+  } else {
+    pdf_unmatched <- pdf_keys |>
+      anti_join(exact_full, by = c("name_norm", "matchday_id", "team_full"))
+
+    api_last <- base_api |>
+      mutate(name_key = norm(last_name)) |>
+      select(player_id, matchday_id, team_name, name_key)
+
+    fuzzy_hits <- pdf_unmatched |>
+      select(matchday_id, team_full, name_norm, pick_rate, started) |>
+      inner_join(api_last, by = c("matchday_id", "team_full" = "team_name"),
+                 relationship = "many-to-many") |>
+      mutate(dist = stringdist::stringdist(name_norm, name_key, method = "jw")) |>
+      group_by(matchday_id, team_full, name_norm) |>
+      slice_min(dist, n = 1, with_ties = FALSE) |>
+      ungroup() |>
+      filter(dist > 0, dist < 0.15, nchar(name_norm) >= 4)
+
+    if (nrow(fuzzy_hits) > 0) {
+      message("\nFuzzy matches (", nrow(fuzzy_hits), " additional rows):")
+      fuzzy_hits |>
+        distinct(team_full, name_norm, name_key, dist) |>
+        arrange(dist) |>
+        print(n = 40)
+
+      pick_matched <- bind_rows(
+        pick_matched,
+        fuzzy_hits |> distinct(player_id, matchday_id, pick_rate, started)
+      ) |> distinct(player_id, matchday_id, pick_rate, started)
+    }
+  }
 
   n_total   <- nrow(pdf_keys)
   n_matched <- nrow(pick_matched)
   pct_miss  <- round((n_total - n_matched) / n_total * 100, 1)
-  message("Pick rate matching: ", n_matched, "/", n_total,
+  message("\nPick rate matching: ", n_matched, "/", n_total,
           " rows matched (", pct_miss, "% unmatched)")
-  if (pct_miss > 20)
+  if (pct_miss > 10)
     warning("High unmatched rate — check team_lookup and player name formats in PDFs")
 
   features <- player_form |>
