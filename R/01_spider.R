@@ -200,7 +200,7 @@ if (!file.exists(all_players_rds)) {
   for (pid in remaining_players) {
     if (pr_auth_failed) break
 
-    resp <- api_get(paste0(BASE, "/players/pickrate"),
+    resp <- api_get(paste0(BASE, "/players/profile/pickrate"),
                     query = list(player_id = pid, season_id = 9))
 
     if (identical(resp, "AUTH_EXPIRED")) {
