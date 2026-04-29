@@ -12,7 +12,6 @@ output/*
 .Rhistory
 .RData
 .Rproj.user/
-*.Rproj
 
 # OS
 .DS_Store
