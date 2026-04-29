@@ -154,3 +154,79 @@ if (length(checkpoint_files) > 0) {
 } else {
   message("No checkpoints found — nothing to combine.")
 }
+
+# ---- Step 5: fetch per-matchday pick rates ----
+# One API call per player returns their full pick rate history for the season.
+# Checkpoints per player so re-runs skip already-fetched players.
+#
+# NOTE: Verify response structure on first run — see parse_pickrate_response() below.
+# Expected: list with $pickrates, each element having $matchday_id and $pick_rate.
+# Adjust the parser if the actual structure differs.
+
+PICKRATE_DIR <- here::here("data", "raw", "checkpoints")  # reuse same dir, different prefix
+
+parse_pickrate_response <- function(resp, player_id) {
+  # Handles the most likely response shapes. Add a message() + return(NULL) if
+  # neither branch matches so you can inspect the raw structure on first run.
+  entries <- resp$pickrates %||% resp$data %||% resp
+
+  if (!is.list(entries) || length(entries) == 0) return(NULL)
+
+  map_dfr(entries, function(e) {
+    tibble(
+      player_id   = player_id,
+      matchday_id = e$matchday_id %||% e$matchdayId %||% NA_integer_,
+      pick_rate   = e$pick_rate   %||% e$pickRate   %||% e$rate %||% NA_real_
+    )
+  }) |>
+    filter(!is.na(matchday_id), !is.na(pick_rate))
+}
+
+all_players_rds <- here::here("data", "processed", "all_players.rds")
+if (!file.exists(all_players_rds)) {
+  message("Step 5 skipped — all_players.rds not found. Run Steps 1–4 first.")
+} else {
+  player_ids <- readRDS(all_players_rds) |> distinct(player_id) |> pull(player_id)
+
+  fetched_players <- list.files(PICKRATE_DIR, pattern = "^pr_\\d+\\.rds$") |>
+    sub("pr_(\\d+)\\.rds", "\\1", x = _) |>
+    as.integer()
+
+  remaining_players <- setdiff(player_ids, fetched_players)
+  message("\nStep 5 — Pick rates | Already fetched: ", length(fetched_players),
+          " | Remaining: ", length(remaining_players))
+
+  pr_auth_failed <- FALSE
+  for (pid in remaining_players) {
+    if (pr_auth_failed) break
+
+    resp <- api_get(paste0(BASE, "/players/pickrate"),
+                    query = list(player_id = pid, season_id = 9))
+
+    if (identical(resp, "AUTH_EXPIRED")) {
+      pr_auth_failed <- TRUE
+      message("AUTH EXPIRED during pick rate fetch — refresh cookies and re-run.")
+      break
+    }
+    if (is.null(resp)) next
+
+    rows <- parse_pickrate_response(resp, pid)
+    if (!is.null(rows) && nrow(rows) > 0) {
+      saveRDS(rows, file.path(PICKRATE_DIR, paste0("pr_", pid, ".rds")))
+    }
+
+    Sys.sleep(0.2)
+  }
+
+  # Combine pick rate checkpoints
+  pr_files <- list.files(PICKRATE_DIR, pattern = "^pr_\\d+\\.rds$", full.names = TRUE)
+  if (length(pr_files) > 0) {
+    pick_rates <- map(pr_files, readRDS) |> bind_rows()
+    saveRDS(pick_rates, here::here("data", "processed", "pick_rates.rds"))
+    message("Pick rates saved. Rows: ", nrow(pick_rates),
+            " | Players: ", n_distinct(pick_rates$player_id),
+            " | Matchdays: ", n_distinct(pick_rates$matchday_id))
+  } else {
+    message("No pick rate checkpoints found.")
+  }
+}
