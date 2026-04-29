@@ -26,31 +26,47 @@ ROW_RE <- paste0(
   "(.+?)\\s+",
   "(G|D|M|F)\\s+",
   "(ja|nein)\\s+",
-  "([0-9]+\\.[0-9]+%)"
+  "(?:\\d+\\s+)?",           # optional minutes column (added in Spieltag 12+)
+  "([0-9]+[.,][0-9]+%)"      # pick rate: dot or comma decimal (format varies by version)
 )
 
 parse_pdf <- function(path) {
   spieltag   <- as.integer(str_extract(basename(path), "(?<=Spieltag)\\d+"))
   matchday_id <- spieltag_to_matchday(spieltag)
 
-  pdf_text(path) |>
+  lines <- pdf_text(path) |>
     map(~ str_split(.x, "\n")[[1]]) |>
     unlist() |>
     str_squish() |>
-    keep(~ nchar(.x) > 0) |>
-    map_dfr(function(line) {
-      m <- str_match(line, ROW_RE)
-      if (is.na(m[1, 1])) return(NULL)
-      tibble(
-        spieltag_number = spieltag,
-        matchday_id     = matchday_id,
-        team_name       = m[1, 2],
-        player_name     = m[1, 3],
-        position        = m[1, 4],
-        started         = m[1, 5] == "ja",
-        pick_rate       = as.numeric(str_remove(m[1, 6], "%"))
-      )
-    })
+    keep(~ nchar(.x) > 0)
+
+  result <- map_dfr(lines, function(line) {
+    m <- str_match(line, ROW_RE)
+    if (is.na(m[1, 1])) return(NULL)
+    tibble(
+      spieltag_number = spieltag,
+      matchday_id     = matchday_id,
+      team_name       = m[1, 2],
+      player_name     = m[1, 3],
+      position        = m[1, 4],
+      started         = m[1, 5] == "ja",
+      pick_rate       = as.numeric(str_replace(str_remove(m[1, 6], "%"), ",", "."))
+    )
+  })
+
+  if (nrow(result) == 0) {
+    message("  *** 0 rows parsed from Spieltag ", spieltag, " — sample lines:")
+    team_lines <- keep(lines, ~ str_detect(.x, paste0("^(", team_re, ")\\s+")))
+    if (length(team_lines) == 0) {
+      message("    (no lines starting with a team name found)")
+      message("    First 5 non-empty lines:")
+      walk(head(lines, 5), ~ message("    | ", .x))
+    } else {
+      walk(head(team_lines, 5), ~ message("    | ", .x))
+    }
+  }
+
+  result
 }
 
 pdf_files <- list.files(here("data", "raw"), pattern = "^Top11.*\\.pdf$", full.names = TRUE)
