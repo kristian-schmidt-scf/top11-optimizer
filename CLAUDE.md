@@ -15,9 +15,9 @@ Goal: maximize expected points via data-driven player selection.
 ## Stack
 
 - **Language**: R
-- **Key packages**: httr, jsonlite, purrr, dplyr, here, tidymodels (planned), lpSolve or ompr (planned)
+- **Key packages**: httr, jsonlite, purrr, dplyr, slider, here, brms, ompr, worldfootballR, shiny
 - **Data**: scraped from manager-united.de API via session-cookie auth
-- **Current dataset**: Season 9 (Jan 2026+), matchdays 93–107+, ~434 players, ~96k rows
+- **Current dataset**: Season 9 (Jan 2026+), matchdays 93–106 complete, ~434 players, ~96k rows
 
 ---
 
@@ -26,20 +26,29 @@ Goal: maximize expected points via data-driven player selection.
 ```
 top11/
 ├── R/
-│   ├── auth.R.example      # Credential template — copy to auth.R and fill in
-│   ├── auth.R              # Real credentials — gitignored, never committed
-│   ├── 01_spider.R         # Scrapes player stats from the API
-│   ├── 02_features.R       # Feature engineering (planned)
-│   ├── 03_model.R          # Points prediction model (planned)
-│   └── 04_optimizer.R      # Lineup optimizer (planned)
+│   ├── auth.R.example           # Credential template — copy to auth.R and fill in
+│   ├── auth.R                   # Real credentials — gitignored, never committed
+│   ├── 00_load_pick_rates.R     # Parses pick rate PDFs → pick_rates.rds
+│   ├── 01_spider.R              # Scrapes player stats from the API
+│   ├── 02_features.R            # Feature engineering → features.rds
+│   ├── 03_scorer_v1.R           # Simple prototype scorer → shortlist_MD{N}.csv
+│   ├── 03_model_pickrate.R      # Model A: predict next-MD pick rate (planned)
+│   ├── 03_model_points.R        # Model B: predict next-MD raw points (planned)
+│   ├── 04_optimizer.R           # Lineup optimizer (planned)
+│   └── 05_dashboard.R           # Shiny dashboard (planned)
 ├── data/
-│   ├── raw/checkpoints/    # Per-matchday .rds files — gitignored
-│   └── processed/          # Combined dataset — gitignored
-│       └── all_players.rds # Main data file (long format)
-├── output/                 # Lineup recommendations — gitignored
+│   ├── raw/                     # PDFs and checkpoints — gitignored
+│   │   ├── checkpoints/         # Per-matchday .rds files
+│   │   └── Top11_*.pdf          # Pick rate PDFs (one per Spieltag)
+│   └── processed/               # Combined datasets — gitignored
+│       ├── all_players.rds      # Long format: one row per metric per player per MD
+│       ├── pick_rates.rds       # Pick rates from PDFs: one row per player per MD
+│       └── features.rds         # Wide format: one row per player per MD
+├── output/                      # Lineup recommendations — gitignored
 ├── docs/
-│   └── Punktevergabe.txt   # Scoring rules
-├── CLAUDE.md               # This file
+│   ├── Punktevergabe.txt        # Scoring rules
+│   └── project_plan.md          # Roadmap and modeling strategy
+├── CLAUDE.md                    # This file
 └── README.md
 ```
 
@@ -116,13 +125,35 @@ Full rules in `docs/Punktevergabe.txt`. Key items:
 
 ---
 
+## Modeling Strategy
+
+The central insight is the **×2.25 captain + hot-take stack**. The optimizer must explicitly hunt for players who are both predicted to score well AND likely to be unpopular (pick rate ≤ 3%). We call these **High Scoring Hot Takes (HSHT)**.
+
+To find them, we use two separate models:
+
+- **Model A — Pick rate prediction** (`03_model_pickrate.R`): predicts next-matchday pick rate as a continuous value (beta regression). Key driver: the crowd lags last week's performance, so recent form features dominate. Output: `pred_pick_rate`.
+- **Model B — Points prediction** (`03_model_points.R`): predicts next-matchday raw points distribution using a brms hierarchical model with player random effects. Features: form, fixture difficulty, minutes trend, position-specific rates. Output: posterior mean + credible interval.
+
+These models are intentionally separate. The *gap* between them is the signal: players where Model B predicts high points but Model A predicts the crowd will ignore them.
+
+**HSHT score:**
+```
+HSHT_score      = E(raw_points) × P(pick_rate ≤ 3%) × 1.5
+market_edge     = E(raw_points) / pred_pick_rate   # "undervalued" ratio
+captain_value   = HSHT_score × 1.5
+```
+
+---
+
 ## Project Goals & Roadmap
 
-1. **Data pipeline** ✅ — `01_spider.R` working; needs cookie refresh each session
-2. **Feature engineering** — fixture difficulty, form, position-adjusted scoring, pick rates
-3. **Points model** — predict expected points *distribution* per player (not point estimates); Bayesian approach preferred
-4. **Lineup optimizer** — ILP or heuristic to select optimal 11 subject to constraints; captain/hot-take selection
-5. **Dashboard** — interactive R/HTML tool for reviewing recommendations
+1. **Data pipeline** ✅ — `01_spider.R` + `00_load_pick_rates.R` working
+2. **Feature engineering** ✅ — `02_features.R` producing `features.rds`; uses `raw_points = sum(metrics)` not `total_points` (API bakes in hot-take multiplier)
+3. **Prototype scorer** ✅ — `03_scorer_v1.R` producing shortlist with hot-take tiers
+4. **Pick rate model** — `03_model_pickrate.R`; beta regression on pick_rate history + lagged form
+5. **Points model** — `03_model_points.R`; brms hierarchical model with fixture difficulty (worldfootballR)
+6. **Lineup optimizer** — `04_optimizer.R`; ompr ILP, max 1 per club, formation constraints, captain/HSHT selection
+7. **Dashboard** — `05_dashboard.R`; Shiny, shortlist + lineup + historical accuracy tabs
 
 ---
 
