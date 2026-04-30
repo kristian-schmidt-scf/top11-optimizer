@@ -59,16 +59,16 @@ top11/
 Base URL: `https://api.manager-united.de/api/v1`  
 All endpoints require session-cookie auth (see `R/auth.R`).
 
-| Endpoint | Purpose |
-|----------|---------|
-| `GET /seasons/9/matchdays` | All matchday IDs for season 9 |
-| `GET /matchups?matchday_id={id}` | All games for a matchday (home/away team IDs, game IDs) |
-| `GET /matchups/team-lineup?team_id={id}&game_id={id}` | Full squad for a team in a game |
-| `GET /players/profile/matchday?player_id={id}&matchday_id={id}` | Per-player stat breakdown |
-| `GET /players/profile/season?player_id={id}&season_id=9` | Season aggregate stats |
-| `GET /players/pickrate?player_id={id}&season_id=9` | Pick rate data |
-| `GET /top11/lineups?user_id=859&matchday_id={id}` | User's lineup for a matchday |
-| `GET /top11/points?matchday_id={id}&game=top11&user_id=859` | User's points for a matchday |
+| Endpoint                                                        | Purpose                                                 |
+| --------------------------------------------------------------- | ------------------------------------------------------- |
+| `GET /seasons/9/matchdays`                                      | All matchday IDs for season 9                           |
+| `GET /matchups?matchday_id={id}`                                | All games for a matchday (home/away team IDs, game IDs) |
+| `GET /matchups/team-lineup?team_id={id}&game_id={id}`           | Full squad for a team in a game                         |
+| `GET /players/profile/matchday?player_id={id}&matchday_id={id}` | Per-player stat breakdown                               |
+| `GET /players/profile/season?player_id={id}&season_id=9`        | Season aggregate stats                                  |
+| `GET /players/pickrate?player_id={id}&season_id=9`              | Pick rate data                                          |
+| `GET /top11/lineups?user_id=859&matchday_id={id}`               | User's lineup for a matchday                            |
+| `GET /top11/points?matchday_id={id}&game=top11&user_id=859`     | User's points for a matchday                            |
 
 Auth expires mid-session — spider handles this gracefully and checkpoints progress.
 
@@ -78,20 +78,20 @@ Auth expires mid-session — spider handles this gracefully and checkpoints prog
 
 `data/processed/all_players.rds` — long format, one row per metric per player per matchday.
 
-| Column | Type | Description |
-|--------|------|-------------|
-| `matchday_id` | int | Internal matchday ID (93–106 season 9) |
-| `game_id` | int | Individual match ID |
-| `player_id` | int | Player ID |
-| `first_name`, `last_name` | chr | Player name |
-| `position` | chr | G / D / M / F |
-| `team_id`, `team_name` | int/chr | Club |
-| `is_substitute` | lgl | Started as substitute |
-| `metric_id`, `metric_label` | int/chr | Stat type (e.g. "Tore", "Gespielte Minuten") |
-| `value` | num | Raw stat count |
-| `pp` | num | Points per unit of this metric |
-| `points` | num | value × pp |
-| `total_points` | num | Total matchday points from API — **includes hot-take ×1.5 multiplier** when applicable; use `raw_points = sum(points)` for pre-multiplier score |
+| Column                      | Type    | Description                                                                                                                                     |
+| --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `matchday_id`               | int     | Internal matchday ID (93–106 season 9)                                                                                                          |
+| `game_id`                   | int     | Individual match ID                                                                                                                             |
+| `player_id`                 | int     | Player ID                                                                                                                                       |
+| `first_name`, `last_name`   | chr     | Player name                                                                                                                                     |
+| `position`                  | chr     | G / D / M / F                                                                                                                                   |
+| `team_id`, `team_name`      | int/chr | Club                                                                                                                                            |
+| `is_substitute`             | lgl     | Started as substitute                                                                                                                           |
+| `metric_id`, `metric_label` | int/chr | Stat type (e.g. "Tore", "Gespielte Minuten")                                                                                                    |
+| `value`                     | num     | Raw stat count                                                                                                                                  |
+| `pp`                        | num     | Points per unit of this metric                                                                                                                  |
+| `points`                    | num     | value × pp                                                                                                                                      |
+| `total_points`              | num     | Total matchday points from API — **includes hot-take ×1.5 multiplier** when applicable; use `raw_points = sum(points)` for pre-multiplier score |
 
 Wide format (one row per player per matchday) available in `sample_matchday_wide.csv`.  
 Season summary (one row per player) available in `sample_season_summary.csv`.
@@ -109,6 +109,7 @@ Full rules in `docs/Punktevergabe.txt`. Key items:
 - **Man of the Match**: +2.0 (added post-matchday from external source)
 
 **Multipliers:**
+
 - **Captain**: raw points × 1.5
 - **Hot-take** (≤3% pick rate): raw points × 1.5
 
@@ -134,9 +135,10 @@ To find them, we use two separate models:
 - **Model A — Pick rate prediction** (`03_model_pickrate.R`): predicts next-matchday pick rate as a continuous value (beta regression). Key driver: the crowd lags last week's performance, so recent form features dominate. Output: `pred_pick_rate`.
 - **Model B — Points prediction** (`03_model_points.R`): predicts next-matchday raw points distribution using a brms hierarchical model with player random effects. Features: form, fixture difficulty, minutes trend, position-specific rates. Output: posterior mean + credible interval.
 
-These models are intentionally separate. The *gap* between them is the signal: players where Model B predicts high points but Model A predicts the crowd will ignore them.
+These models are intentionally separate. The _gap_ between them is the signal: players where Model B predicts high points but Model A predicts the crowd will ignore them.
 
 **HSHT score:**
+
 ```
 HSHT_score      = E(raw_points) × P(pick_rate ≤ 3%) × 1.5
 market_edge     = E(raw_points) / pred_pick_rate   # "undervalued" ratio
@@ -164,3 +166,7 @@ captain_value   = HSHT_score × 1.5
 - Prefer tidyverse style; long format for metric-level data, wide for modeling/optimization
 - Treat predicted values as distributions, not point estimates (stochastic epistemology)
 - Checkpoint-based scraping: one `.rds` per matchday in `data/raw/checkpoints/`
+
+## Guidelines for Claude
+
+- When creating github issues, please always add necessary context and your initial thoughts on solutions as well as a level of effort estimate (i.e., how much time do we expect this will take) and a priority estimate (High/Medium/Low/... with an explanation on why that priority estimate was chosen)
