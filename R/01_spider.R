@@ -44,20 +44,48 @@ api_get <- function(url, query = NULL) {
   }
 }
 
-# ---- Step 1: fetch matchday IDs ----
-matchdays_raw <- api_get(paste0(BASE, "/seasons/9/matchdays"))
-if (identical(matchdays_raw, "AUTH_EXPIRED") || is.null(matchdays_raw))
-  stop("Cannot fetch matchdays — refresh cookies first.")
+# ---- Seasons to scrape ----
+# Season 9 = BL 2025/26 Rückrunde (MDs 93–107).
+# Set to NULL to auto-probe IDs 1–20 and discover valid seasons.
+SEASONS <- c(9L)
 
-matchday_ids <- map_int(matchdays_raw$matchdays, ~ .x$id)
-message("Matchdays found: ", length(matchday_ids))
+# ---- Step 1: fetch matchday IDs ----
+if (is.null(SEASONS)) {
+  message("SEASONS not set — probing IDs 1–20 to discover valid seasons...")
+  SEASONS <- keep(1:20, function(s) {
+    raw <- api_get(paste0(BASE, "/seasons/", s, "/matchdays"))
+    if (identical(raw, "AUTH_EXPIRED") || is.null(raw) ||
+        is.null(raw$matchdays) || length(raw$matchdays) == 0) return(FALSE)
+    message("  Season ", s, " found: ", length(raw$matchdays), " matchdays")
+    TRUE
+  })
+  message("Valid seasons: ", paste(SEASONS, collapse = ", "),
+          " — set SEASONS explicitly next run to skip probing.")
+}
+
+matchday_ids <- unlist(map(SEASONS, function(s) {
+  raw <- api_get(paste0(BASE, "/seasons/", s, "/matchdays"))
+  if (identical(raw, "AUTH_EXPIRED") || is.null(raw)) {
+    message("Could not fetch matchdays for season ", s, " — skipping.")
+    return(integer(0))
+  }
+  ids <- map_int(raw$matchdays, ~ .x$id)
+  message("Season ", s, ": ", length(ids), " matchdays (IDs ",
+          min(ids), "–", max(ids), ")")
+  ids
+}))
+matchday_ids <- sort(unique(matchday_ids))
+message("Total matchdays across seasons: ", length(matchday_ids))
+
+if (length(matchday_ids) == 0)
+  stop("No matchdays fetched — refresh cookies first.")
 
 # ---- Step 2: skip already-checkpointed matchdays ----
 completed <- list.files(CHECKPOINT_DIR, pattern = "^md_\\d+\\.rds$") |>
   sub("md_(\\d+)\\.rds", "\\1", x = _) |>
   as.integer()
 
-remaining <- setdiff(matchday_ids, completed)
+remaining <- sort(setdiff(matchday_ids, completed))
 message("Already completed: ", length(completed), " | Remaining: ", length(remaining))
 
 # ---- Step 3: scrape remaining matchdays ----
@@ -74,8 +102,8 @@ for (md_id in remaining) {
     if (auth_failed) break
     game_id <- game$game_id
     teams <- list(
-      list(team_id = game$home_team$id, team_name = game$home_team$name),
-      list(team_id = game$away_team$id, team_name = game$away_team$name)
+      list(team_id = game$home_team$id, team_name = trimws(game$home_team$name)),
+      list(team_id = game$away_team$id, team_name = trimws(game$away_team$name))
     )
 
     for (team in teams) {
@@ -96,27 +124,57 @@ for (md_id in remaining) {
         if (identical(stats, "AUTH_EXPIRED")) { auth_failed <- TRUE; break }
         if (is.null(stats)) next
 
-        breakdown <- stats$breakdown
-        metrics   <- keep(breakdown, ~ .x$type == "metric")
-        total     <- keep(breakdown, ~ .x$type == "totalpoints")
+        breakdown  <- stats$breakdown
+        types_seen <- map_chr(breakdown, ~ .x$type %||% "NA")
 
-        rows <- map_dfr(metrics, ~ tibble(
-          matchday_id   = md_id,
-          game_id       = game_id,
-          player_id     = stats$player$id,
-          first_name    = stats$player$first_name,
-          last_name     = stats$player$last_name,
-          position      = stats$player$position,
-          team_id       = team$team_id,
-          team_name     = team$team_name,
-          is_substitute = p$is_substitute,
-          metric_id     = .x$rating_metric_id,
-          metric_label  = .x$label,
-          value         = .x$value,
-          pp            = .x$pp,
-          points        = .x$points,
-          total_points  = if (length(total) > 0) total[[1]]$value else NA_real_
-        ))
+        if ("metric" %in% types_seen) {
+          # Full metric breakdown (Season 9+): one row per stat
+          metrics <- keep(breakdown, ~ .x$type == "metric")
+          total   <- keep(breakdown, ~ .x$type == "totalpoints")
+          rows <- map_dfr(metrics, ~ tibble(
+            matchday_id   = md_id,
+            game_id       = game_id,
+            player_id     = stats$player$id,
+            first_name    = stats$player$first_name,
+            last_name     = stats$player$last_name,
+            position      = stats$player$position,
+            team_id       = team$team_id,
+            team_name     = team$team_name,
+            is_substitute = p$is_substitute,
+            metric_id     = .x$rating_metric_id,
+            metric_label  = .x$label,
+            value         = .x$value,
+            pp            = .x$pp,
+            points        = .x$points,
+            total_points  = if (length(total) > 0) total[[1]]$value else NA_real_
+          ))
+        } else {
+          # Multiplier-only summary (Season 7): back-calculate raw_points
+          # by dividing out any applied multipliers (e.g. hot-take ×1.5).
+          # Saves one synthetic row per player; raw_points = sum(points)
+          # in 02_features.R will still work correctly.
+          total_item  <- keep(breakdown, ~ .x$type == "totalpoints")
+          total_pts   <- if (length(total_item) > 0) total_item[[1]]$value else NA_real_
+          applied     <- keep(breakdown, ~ .x$type == "multiplier" && isTRUE(.x$applied))
+          divisor     <- if (length(applied) > 0) prod(map_dbl(applied, ~ .x$multiplier)) else 1.0
+          rows <- tibble(
+            matchday_id   = md_id,
+            game_id       = game_id,
+            player_id     = stats$player$id,
+            first_name    = stats$player$first_name,
+            last_name     = stats$player$last_name,
+            position      = stats$player$position,
+            team_id       = team$team_id,
+            team_name     = team$team_name,
+            is_substitute = p$is_substitute,
+            metric_id     = NA_integer_,
+            metric_label  = NA_character_,
+            value         = NA_real_,
+            pp            = NA_real_,
+            points        = if (!is.na(total_pts)) total_pts / divisor else NA_real_,
+            total_points  = total_pts
+          )
+        }
 
         md_stats <- c(md_stats, list(rows))
         Sys.sleep(0.3)
@@ -201,7 +259,7 @@ if (!file.exists(all_players_rds)) {
     if (pr_auth_failed) break
 
     resp <- api_get(paste0(BASE, "/players/profile/pickrate"),
-                    query = list(player_id = pid, season_id = 9))
+                    query = list(player_id = pid, season_id = 8))
 
     if (identical(resp, "AUTH_EXPIRED")) {
       pr_auth_failed <- TRUE

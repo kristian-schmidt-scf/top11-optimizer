@@ -8,6 +8,7 @@ library(here)
 players_long <- readRDS(here("data", "processed", "all_players.rds"))
 
 player_md <- players_long |>
+  mutate(team_name = stringr::str_squish(team_name)) |>
   group_by(matchday_id, game_id, player_id, first_name, last_name,
            position, team_id, team_name, is_substitute) |>
   summarise(

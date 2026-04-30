@@ -15,6 +15,7 @@ players <- readRDS(here("data", "processed", "all_players.rds"))
 
 # All unique team-game combinations (includes 0-0 games with no "Tore" rows)
 all_team_games <- players |>
+  mutate(team_name = stringr::str_squish(team_name)) |>
   distinct(matchday_id, game_id, team_id, team_name)
 
 # Goals per team per game — left join ensures 0-0 games get goals = 0

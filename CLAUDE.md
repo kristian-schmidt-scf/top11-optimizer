@@ -18,6 +18,7 @@ Goal: maximize expected points via data-driven player selection.
 - **Key packages**: httr, jsonlite, purrr, dplyr, slider, here, brms, ompr, worldfootballR, shiny
 - **Data**: scraped from manager-united.de API via session-cookie auth
 - **Current dataset**: Season 9 (Jan 2026+), matchdays 93–106 complete, ~434 players, ~96k rows
+- **Season IDs**: Season 9 = BL 2025/26 Rückrunde (MDs 93–107). Season 7 = Hinrunde but has no per-metric breakdown — only multiplier summaries, not useful for modeling.
 
 ---
 
