@@ -33,6 +33,60 @@ player_form <- player_md |>
   ) |>
   ungroup()
 
+# ---- 2b. Per-metric rolling features ----
+# Minutes and goals rolling averages per player. NA for synthetic Season 7
+# rows (no metric-level breakdown). min_roll5 is the key participation
+# signal — it distinguishes regular starters from brief substitutes.
+roll_metric <- function(data, label, col_name) {
+  data |>
+    filter(metric_label == label) |>
+    mutate(team_name = str_squish(team_name)) |>
+    group_by(player_id, matchday_id) |>
+    summarise(val = sum(value, na.rm = TRUE), .groups = "drop") |>
+    arrange(player_id, matchday_id) |>
+    group_by(player_id) |>
+    mutate(!!col_name := slide_dbl(val, mean, .before = 4, .complete = FALSE)) |>
+    ungroup() |>
+    select(player_id, matchday_id, !!col_name)
+}
+
+goals_roll <- roll_metric(players_long, "Tore", "goals_roll5")
+
+# For minutes, fill 0 for matchdays where a player didn't appear so that
+# recent non-appearances correctly drag down min_roll5.
+all_mds <- sort(unique(player_md$matchday_id))
+
+player_active <- player_md |>
+  group_by(player_id) |>
+  summarise(first_md = min(matchday_id), .groups = "drop") |>
+  mutate(last_md = max(all_mds))  # extend to end of data so recent non-appearances show as 0
+
+minutes_per_md <- players_long |>
+  filter(metric_label == "Gespielte Minuten") |>
+  group_by(player_id, matchday_id) |>
+  summarise(minutes = sum(value, na.rm = TRUE), .groups = "drop")
+
+min_full <- crossing(
+    player_active |> select(player_id, first_md, last_md),
+    tibble(matchday_id = all_mds)
+  ) |>
+  filter(matchday_id >= first_md, matchday_id <= last_md) |>
+  select(player_id, matchday_id) |>
+  left_join(minutes_per_md, by = c("player_id", "matchday_id")) |>
+  mutate(minutes = coalesce(minutes, 0L)) |>
+  arrange(player_id, matchday_id) |>
+  group_by(player_id) |>
+  mutate(min_roll5 = slide_dbl(minutes, mean, .before = 4, .complete = FALSE)) |>
+  ungroup() |>
+  select(player_id, matchday_id, min_roll5)
+
+saveRDS(min_full, here("data", "processed", "min_full.rds"))
+message("min_full.rds: ", nrow(min_full), " rows | ", n_distinct(min_full$player_id), " players")
+
+player_form <- player_form |>
+  left_join(min_full,   by = c("player_id", "matchday_id")) |>
+  left_join(goals_roll, by = c("player_id", "matchday_id"))
+
 # ---- 3. Join pick rates from PDFs ----
 pick_path <- here("data", "processed", "pick_rates.rds")
 

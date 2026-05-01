@@ -1,5 +1,6 @@
 library(brms)
 library(dplyr)
+library(tidyr)
 library(here)
 
 NEXT_MD <- 107L
@@ -16,44 +17,82 @@ message("Features: ", nrow(features), " rows | ",
         n_distinct(features$player_id), " players")
 
 # ---- 2. Build model dataset ----
-# Lag pts_wt5 by 1: predict raw_points(t) using pts_wt5(t-1) to avoid
-# using the same matchday's score as its own predictor.
-# is_home is NA for all historical Rückrunde rows (not available from spider
-# data), so it is excluded from the formula; add it once 00b_fetch_fixtures.R
-# is extended to derive home/away from the matchups API.
-model_data <- features |>
+# Include non-played matchdays (raw_points = 0) from the complete minutes grid
+# so the model learns that low min_roll5_lag1 predicts near-zero points.
+# Without these rows the intercept reflects "average player who showed up"
+# (~8 pts) and players with 0 recent minutes still get inflated predictions.
+#
+# pts_wt5 is forward-filled across non-played rows (carry last known form).
+# Exclude NEXT_MD since it hasn't been played yet.
+min_full <- readRDS(here("data", "processed", "min_full.rds"))
+
+player_meta <- features |>
+  group_by(player_id) |>
+  slice_max(matchday_id, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  select(player_id, position, team_name)
+
+pts_ff <- features |>
+  select(player_id, matchday_id, pts_wt5) |>
+  right_join(min_full |> select(player_id, matchday_id),
+             by = c("player_id", "matchday_id")) |>
   arrange(player_id, matchday_id) |>
   group_by(player_id) |>
-  mutate(pts_wt5_lag1 = lag(pts_wt5)) |>
+  fill(pts_wt5, .direction = "down") |>
+  ungroup()
+
+model_data <- min_full |>
+  filter(matchday_id < NEXT_MD) |>
+  left_join(pts_ff  |> select(player_id, matchday_id, pts_wt5),
+            by = c("player_id", "matchday_id")) |>
+  left_join(player_meta, by = "player_id") |>
+  arrange(player_id, matchday_id) |>
+  group_by(player_id) |>
+  mutate(
+    pts_wt5_lag1   = lag(pts_wt5),
+    min_roll5_lag1 = lag(min_roll5)
+  ) |>
   ungroup() |>
-  filter(!is.na(pts_wt5_lag1)) |>
+  left_join(
+    features |> select(player_id, matchday_id, raw_points),
+    by = c("player_id", "matchday_id")
+  ) |>
+  mutate(raw_points = coalesce(raw_points, 0)) |>
   left_join(
     fixture_features |> rename(team_name = team),
     by = c("matchday_id", "team_name")
   ) |>
-  filter(!is.na(opp_xga_roll5))
+  filter(!is.na(pts_wt5_lag1), !is.na(min_roll5_lag1), !is.na(opp_xga_roll5))
 
 message("Training rows: ", nrow(model_data),
         " | players: ", n_distinct(model_data$player_id),
         " | matchdays: ", paste(range(model_data$matchday_id), collapse = "-"))
 
 # ---- 3. Fit brms model ----
-# family = student(): robust t-distribution handles occasional negative values
-# from red-card games (no shift gymnastics needed).
-# (1 | player_id): player random intercepts capture stable scoring baselines;
-# these improve substantially when Hinrunde data (MDs 76-92) is included.
+# family = hurdle_lognormal():
+#   - hurdle component (hu): P(raw_points = 0), driven primarily by min_roll5_lag1
+#   - lognormal component: E(log(raw_points) | raw_points > 0)
+# posterior_epred() returns E[raw_points] = P(plays) * E(pts | plays),
+# so non-starters are automatically down-weighted without any post-hoc filter.
+# Negatives (red cards with no contributions) are clamped to 0 — they belong
+# in the hurdle (no positive contribution) rather than distorting the lognormal.
+model_data <- model_data |>
+  mutate(raw_points_pos = pmax(raw_points, 0))
+
 priors <- c(
-  prior(normal(8, 10),    class = Intercept),  # rough prior: ~8 pts/game average
-  prior(normal(0, 5),     class = b),
-  prior(exponential(0.5), class = sigma),
-  prior(gamma(2, 0.1),    class = nu),          # t degrees of freedom
-  prior(exponential(0.5), class = sd)           # player RE sd
+  prior(normal(2, 1),   class = Intercept),          # log-scale: exp(2) ≈ 7 pts
+  prior(normal(0, 1),   class = b),
+  prior(exponential(1), class = sigma),
+  prior(exponential(0.5), class = sd),
+  prior(normal(0, 2),   class = Intercept, dpar = hu),
+  prior(normal(0, 1),   class = b,         dpar = hu)
 )
 
 fit <- brm(
-  raw_points ~ pts_wt5_lag1 + opp_xga_roll5 + position + (1 | player_id),
+  bf(raw_points_pos ~ pts_wt5_lag1 + min_roll5_lag1 + opp_xga_roll5 + position + (1 | player_id),
+     hu              ~ min_roll5_lag1 + (1 | player_id)),
   data       = model_data,
-  family     = student(),
+  family     = hurdle_lognormal(),
   prior      = priors,
   chains     = 4,
   iter       = 2000,
@@ -67,8 +106,17 @@ fit <- brm(
 print(summary(fit))
 
 # ---- 4. Predict for MD107 ----
-# Use each player's most recent observed matchday as the predictor snapshot.
-# pts_wt5 from the last observed MD becomes pts_wt5_lag1 for the upcoming MD.
+# pts_wt5 from the player's most recent appearance; min_roll5_lag1 from the
+# full matchday grid (includes 0s for non-appearances) so recent absences
+# correctly reduce participation estimates.
+min_full <- readRDS(here("data", "processed", "min_full.rds"))
+
+last_min <- min_full |>
+  group_by(player_id) |>
+  slice_max(matchday_id, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  select(player_id, min_roll5_lag1 = min_roll5)
+
 last_obs <- features |>
   filter(!is.na(pts_wt5)) |>
   group_by(player_id) |>
@@ -78,13 +126,14 @@ last_obs <- features |>
     matchday_id  = NEXT_MD,
     pts_wt5_lag1 = pts_wt5
   ) |>
+  left_join(last_min, by = "player_id") |>
   left_join(
     fixture_features |>
       filter(matchday_id == NEXT_MD) |>
       rename(team_name = team),
     by = c("matchday_id", "team_name")
   ) |>
-  filter(!is.na(opp_xga_roll5))
+  filter(!is.na(opp_xga_roll5), !is.na(min_roll5_lag1))
 
 message("\nPlayers with MD", NEXT_MD, " fixture: ", nrow(last_obs))
 
