@@ -6,9 +6,41 @@ _Last updated: 2026-05-02_
 
 ## Strategic insight
 
-Since multipliers stack, a **captain who is also a hot take scores ×2.25** (1.5 × 1.5). The optimizer hunts for the _gap_ between Model B (high predicted points) and Model A (crowd ignores them). Finding that gap — a player the model loves and the crowd overlooks — is the core edge.
+### The multiplier structure
 
-**Captain strategy:** The armband goes to the highest expected raw scorer in the XI, not a hot-take prospect. If a hot-take player's pick rate ends up above 3%, the ×1.5 multiplier doesn't apply and you've just multiplied a shaky score. The ×2.25 stack is a bonus, not a deliberate target.
+Two multipliers apply independently:
+- **Captain** (×1.5): one player per lineup, chosen before kickoff
+- **Hot-take** (×1.5): any player with ≤3% pick rate at kickoff
+
+They stack to ×2.25 when the same player receives both — but chasing that stack as a deliberate target is a mistake (see captain strategy below).
+
+### The exploitable signal: crowd lag
+
+The crowd chases last week's performance. A player who scored big in MD _N_ will be heavily picked in MD _N+1_, even if their fixture is harder or their minutes trend is down. This one-week lag is systematic and exploitable.
+
+The pipeline separates this into two independent models:
+- **Model A** predicts where the crowd will go (pick rate)
+- **Model B** predicts where the points will come from (raw points)
+
+The gap between them — players Model B rates highly but Model A predicts the crowd will ignore — is the signal. That gap is quantified as:
+
+```
+HSHT score  = E(raw_points) × P(pick_rate ≤ 3%) × 1.5
+market_edge = E(raw_points) / pred_pick_rate       # "undervalued" ratio
+```
+
+### The 3% threshold effect
+
+There is a step function in the game's reward structure at 3% pick rate: above it, no hot-take multiplier; at or below it, ×1.5. This means a player predicted at 4% pick rate is categorically less interesting than one at 2%, even if their expected raw points are identical. `p_hot_take = P(pick_rate ≤ 3%)` is a proper posterior probability (derived from full MCMC draws) that accounts for this threshold explicitly.
+
+### Captain strategy
+
+The armband goes to the **highest expected raw scorer in the selected XI**, not a hot-take prospect. Reasons:
+1. If a hot-take player's actual pick rate lands above 3%, the ×1.5 multiplier is lost — you end up multiplying a volatile score by 1.5 with no upside
+2. Hot-take candidates tend to have higher score variance (that's part of why the crowd ignores them) — the wrong player for a guaranteed 1.5× boost
+3. The ×2.25 stack may happen naturally when the best scorer is also genuinely obscure, but it is a bonus, not a target
+
+Captain bonus in the optimizer: `0.5 × pred_pts_mean` only — no P(HT) term.
 
 ---
 
