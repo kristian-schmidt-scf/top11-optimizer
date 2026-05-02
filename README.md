@@ -14,7 +14,7 @@ Each matchday: pick 11 players (one per Bundesliga club) within formation constr
 | Scrape player stats | `01_spider.R` | ✅ Done |
 | Feature engineering | `02_features.R` | ✅ Done |
 | Prototype scorer | `03_scorer_v1.R` | ✅ Done |
-| Pick rate model (Model A) | `03_model_pickrate.R` | ✅ Done |
+| Pick rate model (Model A) | `03_model_pickrate.R` | ✅ Done (upgraded) |
 | Points model (Model B) | `03_model_points.R` | ✅ Done |
 | Lineup optimizer | `04_optimizer.R` | ✅ Done |
 | Shiny dashboard | `05_dashboard.R` | 🔲 Planned |
@@ -96,7 +96,7 @@ The spider is **resumable**: already-scraped matchdays are skipped. Re-run after
 
 The central insight is the **HSHT stack** (High Scoring Hot Take): players predicted to score well but likely ignored by the crowd (≤3% pick rate). The pipeline uses two separate models to find the gap:
 
-- **Model A** (`03_model_pickrate.R`): beta regression predicting next-matchday pick rate. Key signal: the crowd lags recent performance, so form features dominate.
+- **Model A** (`03_model_pickrate.R`): Bayesian beta regression (`brms`) with player random effects and a dispersion sub-model. Key findings: pick rate is strongly autocorrelated; velocity is mean-reverting (crowd overshoots after good games); consecutive sub-3% matchdays compound obscurity and tighten the posterior (`phi_n_sub3pct = +0.13`); popular players have higher pick rate variance than obscure ones (`phi_pr_lag1_01 = −2.58`). `p_hot_take` is a true posterior probability: `P(predicted pick rate ≤ 3%)`.
 - **Model B** (`03_model_points.R`): brms hurdle-lognormal hierarchical model with player random effects. Predicts raw points distribution given form, minutes trend, fixture difficulty, and position.
 
 The combined output per player:
@@ -105,8 +105,9 @@ The combined output per player:
 |--------|-------------|
 | `pred_pts_mean` | Posterior mean expected raw points |
 | `pred_pts_lo80` / `pred_pts_hi80` | 80% credible interval |
-| `pred_pick_rate` | Predicted pick rate (%) |
-| `p_hot_take` | P(pick rate ≤ 3%) |
+| `pred_pick_rate` | Posterior mean predicted pick rate (%) |
+| `pred_pr_lo80` / `pred_pr_hi80` | 80% credible interval on pick rate |
+| `p_hot_take` | Posterior P(pick rate ≤ 3%) — derived from MCMC draws |
 | `hsht_score` | `pred_pts_mean × P(HT) × 1.5` |
 | `market_edge` | `pred_pts_mean / pred_pick_rate` |
 

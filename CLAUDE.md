@@ -133,7 +133,7 @@ The central insight is the **×2.25 captain + hot-take stack**. The optimizer mu
 
 To find them, we use two separate models:
 
-- **Model A — Pick rate prediction** (`03_model_pickrate.R`): predicts next-matchday pick rate as a continuous value (beta regression). Key driver: the crowd lags last week's performance, so recent form features dominate. Output: `pred_pick_rate`.
+- **Model A — Pick rate prediction** (`03_model_pickrate.R`): Bayesian beta regression (`brms`) with player random effects and a dispersion sub-model (phi). Key findings: pick rate is strongly autocorrelated; velocity is mean-reverting (crowd overshoots after good games); consecutive sub-3% matchdays (`n_sub3pct`) compound obscurity and tighten the posterior; popular players have higher pick rate variance than obscure ones. Output: posterior mean + 80% CI + `p_hot_take` derived from `colMeans(posterior_epred <= 0.03)`.
 - **Model B — Points prediction** (`03_model_points.R`): predicts next-matchday raw points distribution using a brms hierarchical model with player random effects. Features: form, fixture difficulty, minutes trend, position-specific rates. Output: posterior mean + credible interval.
 
 These models are intentionally separate. The _gap_ between them is the signal: players where Model B predicts high points but Model A predicts the crowd will ignore them.
@@ -155,7 +155,7 @@ captain_value   = HSHT_score × 1.5
 1. **Data pipeline** ✅ — `01_spider.R` + `00_load_pick_rates.R` working
 2. **Feature engineering** ✅ — `02_features.R` producing `features.rds`; uses `raw_points = sum(metrics)` not `total_points` (API bakes in hot-take multiplier)
 3. **Prototype scorer** ✅ — `03_scorer_v1.R` producing shortlist with hot-take tiers
-4. **Pick rate model** — `03_model_pickrate.R`; beta regression on pick_rate history + lagged form
+4. **Pick rate model** ✅ — `03_model_pickrate.R`; Bayesian beta regression (`brms`) with dispersion sub-model, player random effects, pick rate velocity, n_sub3pct, fixture difficulty
 5. **Points model** — `03_model_points.R`; brms hierarchical model with fixture difficulty (worldfootballR)
 6. **Lineup optimizer** — `04_optimizer.R`; ompr ILP, max 1 per club, formation constraints, captain/HSHT selection
 7. **Dashboard** — `05_dashboard.R`; Shiny, shortlist + lineup + historical accuracy tabs
