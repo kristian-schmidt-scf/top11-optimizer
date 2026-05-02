@@ -17,7 +17,7 @@ Each matchday: pick 11 players (one per Bundesliga club) within formation constr
 | Pick rate model (Model A) | `03_model_pickrate.R` | ✅ Done (upgraded) |
 | Points model (Model B) | `03_model_points.R` | ✅ Done |
 | Lineup optimizer | `04_optimizer.R` | ✅ Done |
-| Shiny dashboard | `05_dashboard.R` | 🔲 Planned |
+| Shiny dashboard | `05_dashboard.R` | ✅ Done (v1) |
 
 **Current dataset:** Season 9 (Jan 2026+), matchdays 93–107, ~430 players.
 

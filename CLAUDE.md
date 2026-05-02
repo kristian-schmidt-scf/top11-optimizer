@@ -156,9 +156,9 @@ captain_value   = HSHT_score × 1.5
 2. **Feature engineering** ✅ — `02_features.R` producing `features.rds`; uses `raw_points = sum(metrics)` not `total_points` (API bakes in hot-take multiplier)
 3. **Prototype scorer** ✅ — `03_scorer_v1.R` producing shortlist with hot-take tiers
 4. **Pick rate model** ✅ — `03_model_pickrate.R`; Bayesian beta regression (`brms`) with dispersion sub-model, player random effects, pick rate velocity, n_sub3pct, fixture difficulty
-5. **Points model** — `03_model_points.R`; brms hierarchical model with fixture difficulty (worldfootballR)
-6. **Lineup optimizer** — `04_optimizer.R`; ompr ILP, max 1 per club, formation constraints, captain/HSHT selection
-7. **Dashboard** — `05_dashboard.R`; Shiny, shortlist + lineup + historical accuracy tabs
+5. **Points model** ✅ — `03_model_points.R`; brms hierarchical model with fixture difficulty (worldfootballR)
+6. **Lineup optimizer** ✅ — `04_optimizer.R`; ompr ILP, max 1 per club, formation constraints, captain/HSHT selection
+7. **Dashboard** ✅ — `05_dashboard.R`; Shiny (bslib), three tabs: Lineup (ggplot2 pitch), Shortlist (DT), Diagnostics (scatter, P(HT) histogram, player history). UI polish tracked in issue #11.
 
 ---
 
