@@ -1,82 +1,141 @@
 # Top 11 Optimizer — manager-united.de
 
-Bundesliga fantasy lineup optimizer for the **Top 11** game at [game.manager-united.de](https://game.manager-united.de).
+Bundesliga fantasy lineup optimizer for the **Top 11** game at [game.manager-united.de](https://game.manager-united.de).  
+Each matchday: pick 11 players (one per Bundesliga club) within formation constraints to maximise points.
+
+---
+
+## Current Status
+
+| Step | Script | Status |
+|------|--------|--------|
+| Load pick rate PDFs | `00_load_pick_rates.R` | ✅ Done |
+| Fetch fixture difficulty | `00b_fetch_fixtures.R` | ✅ Done |
+| Scrape player stats | `01_spider.R` | ✅ Done |
+| Feature engineering | `02_features.R` | ✅ Done |
+| Prototype scorer | `03_scorer_v1.R` | ✅ Done |
+| Pick rate model (Model A) | `03_model_pickrate.R` | ✅ Done |
+| Points model (Model B) | `03_model_points.R` | ✅ Done |
+| Lineup optimizer | `04_optimizer.R` | ✅ Done |
+| Shiny dashboard | `05_dashboard.R` | 🔲 Planned |
+
+**Current dataset:** Season 9 (Jan 2026+), matchdays 93–107, ~430 players.
+
+---
 
 ## Project Structure
 
 ```
 top11/
 ├── R/
-│   ├── auth.R.example      # Credential template — copy to auth.R and fill in
-│   ├── auth.R              # Real credentials — gitignored, never committed
-│   ├── 01_spider.R         # Scrapes player stats from the API
-│   ├── 02_features.R       # Feature engineering (planned)
-│   ├── 03_model.R          # Points prediction model (planned)
-│   └── 04_optimizer.R      # Lineup optimizer (planned)
+│   ├── auth.R.example           # Credential template — copy to auth.R and fill in
+│   ├── auth.R                   # Real credentials — gitignored, never committed
+│   ├── 00_load_pick_rates.R     # Parses pick rate PDFs → pick_rates.rds
+│   ├── 00b_fetch_fixtures.R     # Fetches fixture difficulty via worldfootballR → fixture_features.rds
+│   ├── 01_spider.R              # Scrapes player stats from the API → all_players.rds
+│   ├── 02_features.R            # Feature engineering → features.rds
+│   ├── 03_scorer_v1.R           # Simple prototype scorer → shortlist_MD{N}.csv
+│   ├── 03_model_pickrate.R      # Model A: beta regression for next-MD pick rate
+│   ├── 03_model_points.R        # Model B: brms hurdle-lognormal points model
+│   └── 04_optimizer.R           # ILP lineup optimizer (ompr + GLPK)
 ├── data/
-│   ├── raw/checkpoints/    # Per-matchday .rds files — gitignored
-│   └── processed/          # Combined dataset — gitignored
-├── output/                 # Lineup recommendations — gitignored
+│   ├── raw/
+│   │   ├── checkpoints/         # Per-matchday .rds files — gitignored
+│   │   └── Top11_*.pdf          # Pick rate PDFs — gitignored
+│   └── processed/               # Combined datasets — gitignored
+│       ├── all_players.rds      # Long format: one row per metric per player per MD
+│       ├── pick_rates.rds       # Pick rates parsed from PDFs
+│       ├── features.rds         # Wide format: one row per player per MD
+│       ├── fixture_features.rds # Opponent xGA rolling averages
+│       ├── fit_points_model.rds # Fitted brms model (cached)
+│       └── hsht_MD{N}.rds       # Combined model output for matchday N
+├── output/                      # Lineup recommendations — gitignored
+│   └── lineup_MD{N}.csv         # Baseline + HSHT lineups per matchday
 ├── docs/
-│   └── Punktevergabe.txt   # Scoring rules
+│   ├── Punktevergabe.txt        # Full scoring rules
+│   └── project_plan.md          # Roadmap and modeling notes
 └── README.md
 ```
 
+---
+
 ## Setup
 
-1. Clone the repo and open in RStudio (or set working directory to project root).
+1. Clone the repo and open in RStudio (set working directory to project root).
 2. Install dependencies:
    ```r
-   install.packages(c("httr", "jsonlite", "purrr", "dplyr", "here"))
+   install.packages(c(
+     "httr", "jsonlite", "purrr", "dplyr", "tidyr", "slider", "here",
+     "brms", "worldfootballR", "betareg",
+     "ompr", "ompr.roi", "ROI", "ROI.plugin.glpk"
+   ))
    ```
 3. Copy `R/auth.R.example` to `R/auth.R` and paste in fresh session cookies from your browser.
 
-## Data Pipeline
+---
 
-Run scripts in order:
+## Pipeline
 
-| Script | Purpose |
-|--------|---------|
-| `01_spider.R` | Scrapes all matchdays; checkpoints per matchday to `data/raw/checkpoints/` |
-| `02_features.R` | Builds model features from long-format data *(planned)* |
-| `03_model.R` | Predicts expected points distribution per player *(planned)* |
-| `04_optimizer.R` | Selects optimal 11-player lineup *(planned)* |
+Run scripts in order from RStudio:
+
+```
+00_load_pick_rates.R   →  pick_rates.rds
+00b_fetch_fixtures.R   →  fixture_features.rds
+01_spider.R            →  all_players.rds
+02_features.R          →  features.rds
+03_model_pickrate.R    →  pred_pick_rate_MD{N}.rds
+03_model_points.R      →  pred_points_MD{N}.rds  +  hsht_MD{N}.rds
+04_optimizer.R         →  output/lineup_MD{N}.csv
+```
 
 The spider is **resumable**: already-scraped matchdays are skipped. Re-run after refreshing cookies if auth expires mid-session.
 
+---
+
+## Modeling Strategy
+
+The central insight is the **HSHT stack** (High Scoring Hot Take): players predicted to score well but likely ignored by the crowd (≤3% pick rate). The pipeline uses two separate models to find the gap:
+
+- **Model A** (`03_model_pickrate.R`): beta regression predicting next-matchday pick rate. Key signal: the crowd lags recent performance, so form features dominate.
+- **Model B** (`03_model_points.R`): brms hurdle-lognormal hierarchical model with player random effects. Predicts raw points distribution given form, minutes trend, fixture difficulty, and position.
+
+The combined output per player:
+
+| Column | Description |
+|--------|-------------|
+| `pred_pts_mean` | Posterior mean expected raw points |
+| `pred_pts_lo80` / `pred_pts_hi80` | 80% credible interval |
+| `pred_pick_rate` | Predicted pick rate (%) |
+| `p_hot_take` | P(pick rate ≤ 3%) |
+| `hsht_score` | `pred_pts_mean × P(HT) × 1.5` |
+| `market_edge` | `pred_pts_mean / pred_pick_rate` |
+
+---
+
+## Optimizer
+
+`04_optimizer.R` solves an integer linear program (ompr + GLPK) and produces **two lineups** per run:
+
+- **Baseline** — maximises true expected value: `pred_pts_mean × (1 + 0.5 × P(HT))`
+- **HSHT** — weighted composite: `α × pred_pts_mean + (1-α) × hsht_score` (default α = 0.7)
+
+**Constraints:** exactly 11 players, max 1 per club, G=1, D∈[3,5], M∈[3,6], F∈[1,3], exactly 1 captain.
+
+**Captain:** always the highest raw `pred_pts_mean` in the selected XI — hot-take probability is not used for the captain decision.
+
+Output: `output/lineup_MD{N}.csv` with both lineups, plus a console diff showing which players differ between them.
+
+---
+
 ## Scoring Rules
 
-See `docs/Punktevergabe.txt` for the full points breakdown. Key multipliers:
+See `docs/Punktevergabe.txt` for the full breakdown. Key items:
 
+- **Goals**: +4.0 pts | **Assists**: +1.0 | **Minutes**: +0.05/min
+- **Goals conceded (GK)**: −1.0 per goal | **Outfield**: −0.25 per goal conceded
+- **Yellow card**: −0.5 | **Red card**: −3.0
 - **Captain**: raw points × 1.5
-- **Hot-take** (≤3% pick rate): raw points × 1.5
-- **Matchpoints**: 1st at 100pts, 2nd at 111pts, then +1 every 11pts
+- **Hot-take** (≤3% pick rate at kickoff): raw points × 1.5
+- **Matchpoints**: 1st = 100 pts, 2nd = 111 pts, then +1 per 11 pts
 
-## Constraints
-
-- 11 players per matchday
-- Maximum **one player per Bundesliga club**
-- Formation rules: TBD
-
-## Data
-
-Current dataset: Season 9 (January 2026 onwards), matchdays 93–107+, ~430 players.
-
-Main processed file: `data/processed/all_players.rds`
-
-Schema (long format — one row per metric per player per matchday):
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `matchday_id` | int | Internal matchday ID |
-| `game_id` | int | Individual match ID |
-| `player_id` | int | Player ID |
-| `first_name`, `last_name` | chr | Player name |
-| `position` | chr | G / D / M / F |
-| `team_id`, `team_name` | int/chr | Club |
-| `is_substitute` | lgl | Started as sub |
-| `metric_id`, `metric_label` | int/chr | Stat type |
-| `value` | num | Raw stat count |
-| `pp` | num | Points per unit |
-| `points` | num | `value × pp` |
-| `total_points` | num | Total matchday points (repeated per metric row) |
+> `total_points` from the API includes the hot-take multiplier. All modeling uses `raw_points = sum(metric points)` — the pre-multiplier value.

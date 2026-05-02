@@ -81,12 +81,13 @@ solve_lineup <- function(obj_scores, capt_bonus, label) {
 
 # ---- 3. Run both optimizations ----
 # True EV per player: E[pts] = raw_pts × (1 + 0.5 × P(hot-take))
-# Incremental captain bonus: the extra expected value from the ×1.5 captain
-# multiplier, accounting for the possibility the player is also a hot-take
-# (×1.5 × 1.5 = ×2.25 total when both apply):
-#   E[pts | captain] - E[pts | selected] = raw_pts × (0.5 + 0.25 × P(hot-take))
-pts_ev     <- d$pred_pts_mean * (1 + 0.5 * d$p_hot_take)
-capt_bonus <- d$pred_pts_mean * (0.5 + 0.25 * d$p_hot_take)
+pts_ev <- d$pred_pts_mean * (1 + 0.5 * d$p_hot_take)
+
+# Captain bonus is purely 0.5 × pred_pts_mean — no P(HT) adjustment.
+# Strategy: captain the most reliable high-scorer, not a hot-take prospect.
+# If a hot-take player's pick rate creeps above 3% the ×2.25 doesn't apply
+# and you end up multiplying a shaky score — not worth chasing.
+capt_bonus <- 0.5 * d$pred_pts_mean
 
 # HSHT composite uses raw pred_pts_mean (not pts_ev) so hot-take probability
 # isn't counted twice alongside hsht_score.
@@ -104,7 +105,7 @@ print_lineup <- function(lp, title) {
   pos_counts <- table(lp$position)
   formation  <- paste(pos_counts[c("D","M","F")], collapse = "-")
   total_pred <- sum(lp$pred_pts_mean * (1 + 0.5 * lp$p_hot_take)) +
-               capt_row$pred_pts_mean * (0.5 + 0.25 * capt_row$p_hot_take)
+               0.5 * capt_row$pred_pts_mean
 
   cat("\n", strrep("=", 70), "\n", sep = "")
   cat(" ", title, "\n")

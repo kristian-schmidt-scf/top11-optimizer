@@ -146,6 +146,8 @@ market_edge     = E(raw_points) / pred_pick_rate   # "undervalued" ratio
 captain_value   = HSHT_score × 1.5
 ```
 
+**Captain strategy:** The captain armband goes to the highest expected raw scorer in the XI — **not** a hot-take prospect. If a hot-take player's actual pick rate ends up above 3%, the ×1.5 hot-take multiplier doesn't apply and you're left multiplying a shaky score by 1.5. The ×2.25 stack is not a deliberate target.
+
 ---
 
 ## Project Goals & Roadmap
@@ -171,3 +173,4 @@ captain_value   = HSHT_score × 1.5
 ## Guidelines for Claude
 
 - When creating github issues, please always add necessary context and your initial thoughts on solutions as well as a level of effort estimate (i.e., how much time do we expect this will take) and a priority estimate (High/Medium/Low/... with an explanation on why that priority estimate was chosen)
+- **Do not execute R scripts directly.** Write the code, then ask the user to run it in RStudio. This is faster, avoids shell/encoding issues on Windows, and lets the user see output and errors in their familiar environment.
