@@ -1,176 +1,186 @@
 # Top 11 Optimizer — Project Plan
 
-_Last updated: 2026-04-29_
+_Last updated: 2026-05-02_
 
 ---
 
 ## Strategic insight
 
-Since multipliers stack, a **captain who is also a hot take scores ×2.25** (1.5 × 1.5). That is the single highest-leverage decision in the game. The optimizer should explicitly hunt for this combination — a player who is (a) predicted to score well, (b) reliably unpopular, and (c) worth stacking both multipliers on.
+Since multipliers stack, a **captain who is also a hot take scores ×2.25** (1.5 × 1.5). The optimizer hunts for the _gap_ between Model B (high predicted points) and Model A (crowd ignores them). Finding that gap — a player the model loves and the crowd overlooks — is the core edge.
+
+**Captain strategy:** The armband goes to the highest expected raw scorer in the XI, not a hot-take prospect. If a hot-take player's pick rate ends up above 3%, the ×1.5 multiplier doesn't apply and you've just multiplied a shaky score. The ×2.25 stack is a bonus, not a deliberate target.
 
 ---
 
 ## Game constraints
 
-- 11 players per matchday, max 1 per Bundesliga club (always all 18 clubs play)
-- Allowed formations: 4-3-3, 4-4-2, 3-5-2, 3-6-1, 5-4-1, 3-4-3, 4-5-1, 5-3-2
+- 11 players per matchday, max 1 per Bundesliga club
+- Formation rules: G=1, D∈[3,5], M∈[3,6], F∈[1,3]
 - **Captain**: raw points × 1.5
-- **Hot-take** (≤3% pick rate): raw points × 1.5
+- **Hot-take** (≤3% pick rate at kickoff): raw points × 1.5
 - Multipliers stack: captain + hot-take = ×2.25
 - Pick rate is NOT observable in advance — must be estimated from historical data
 
 ---
 
-## Phase 0 — Pick Rate Data Enrichment
+## Phase 0 — Data Ingestion ✅
 
-**Goal:** Add per-matchday pick rates to the dataset.
+| Script | Output | Status |
+|---|---|---|
+| `00_load_pick_rates.R` | `pick_rates.rds` | ✅ Done — parses pick rate PDFs (one per matchday), fuzzy-matches player names |
+| `00b_fetch_fixtures.R` | `fixture_features.rds` | ✅ Done — pulls opponent xGA rolling averages via worldfootballR |
+| `01_spider.R` | `all_players.rds` | ✅ Done — resumable spider, session-cookie auth, per-matchday checkpoints |
 
-- Update `01_spider.R` to hit `/players/pickrate?player_id={id}&season_id=9` for each player × matchday
-- Store as separate checkpoints: `data/raw/checkpoints/pickrates_md_{id}.rds`
-- Combine into `data/processed/pick_rates.rds` — one row per player per matchday
-- Columns: `player_id`, `matchday_id`, `pick_rate`
-- Fallback: Excel sheet with historical pick rates if API returns season-only data
-
-Note: Pick rate data is only reliable from matchday 93 onwards (game rules changed).
+Pick rate data reliable from MD93 onwards (game rules changed). Spider handles auth expiry gracefully.
 
 ---
 
 ## Phase 1 — Feature Engineering: `02_features.R` ✅
 
-**Goal:** Wide format — one row per player per matchday — with all predictive features.
+Wide format — one row per player per matchday. All features computed from `raw_points = sum(metric points)` — not `total_points`, which already bakes in the ×1.5 hot-take multiplier.
 
-**Status:** Basic form features + pick rate join implemented. Metric-level features to be added before model training.
+### Implemented features
 
-**Note:** Use `raw_points = sum(metric points)` throughout — `total_points` from the API already bakes in the ×1.5 hot-take multiplier (verified empirically).
-
-### Form features (implemented)
 | Feature | Description |
 |---|---|
-| `pts_roll3`, `pts_roll5` | Rolling mean of `raw_points` over last 3 / 5 matchdays |
-| `pts_wt5` | Recency-weighted average of `raw_points` (last 5 MDs) |
+| `pts_roll3`, `pts_roll5` | Rolling mean of `raw_points` |
+| `pts_wt5` | Recency-weighted average (last 5 MDs) |
+| `min_roll5` | Rolling mean minutes played; 0-filled for non-appearances |
+| `min_trend` | `min_roll5 − lag(min_roll5, 2)` — playing time momentum |
+| `goals_roll5` | Rolling mean goals scored |
+| `goals_md` | Goals scored in a given matchday (instantaneous, not rolled) |
+| `goals_lag1` | Goals scored last matchday — crowd visibility spike signal |
 | `pick_rate` | From PDFs; NA where unavailable |
 | `hot_take` | `pick_rate ≤ 3%` |
 | `started_pdf` | Whether player started, per PDF |
+| `started_lag1` | Whether player started last matchday |
+| `pr_lag1`, `pr_lag2` | Lagged pick rates (% units, 0–100) |
+| `pr_velocity` | `pr_lag1 − pr_lag2` — crowd interest direction |
+| `n_sub3pct` | Consecutive matchdays with pick rate ≤ 3% — obscurity streak |
 
-### Metric-level features (to add)
-| Feature | Source metric | Notes |
-|---|---|---|
-| `mins_roll3`, `mins_roll5` | Gespielte Minuten | Fitness/selection proxy; most predictive for whether a player plays |
-| `is_starter_rate5` | `is_substitute` | % of last 5 MDs started; low = rotation risk |
-| `goals_roll3`, `goals_roll5` | Tore | Recent goal scoring |
-| `assists_roll3` | Assists | Recent creative output |
-| `goals_per_90_season` | Tore / mins | Rate-adjusted scoring; accounts for partial appearances |
-| `pts_sd5` | `raw_points` | Std dev over last 5 — risk signal; low = reliable, high = boom/bust |
-| `pts_momentum` | `raw_points` | Avg last 2 MDs minus avg previous 3 MDs — positive = heating up |
-| `clean_sheet_rate5` | Goals conceded = 0 | GK/DEF only |
-| `goals_conceded_per_game5` | Goals conceded | GK/DEF only |
-| `motm_rate5` | Man of the Match | Rate in last 5 MDs |
-| `pick_rate_roll3`, `pick_rate_roll5` | `pick_rate` | Rolling mean pick rate |
-| `pick_rate_trend` | `pick_rate` | Slope over last 5 MDs — rising = crowd catching on |
-| `hot_take_rate5` | `hot_take` | % of last 5 MDs as hot take |
-| `home_flag` | game fixture | 1 if playing at home next MD |
-| `opp_xga_roll5` | FBRef via worldfootballR | Opponent goals conceded tendency — fixture difficulty |
-
-External data: `worldfootballR` package → FBRef xGA per team per matchday.
+`min_full.rds` saved as a standalone intermediate (used by both models).
 
 ---
 
-## Phase 2a — Simple Prototype Scorer: `03_scorer_v1.R` ✅
+## Phase 2a — Prototype Scorer: `03_scorer_v1.R` ✅
 
-**Goal:** Ranked shortlist for the upcoming matchday — no model training required.
+Simple ranked shortlist — no model training.
 
-Implemented:
-- `pts_wt5` = recency-weighted average of `raw_points` (last 5 MDs)
-- `eff_pts_wt5` = `pts_wt5 × ht_mult` where `ht_mult = 1.5` if `hot_take`, else `1.0`
-- `capt_eff_pts` = `eff_pts_wt5 × 1.5`
-- Tiers: HOT TAKE (hot_take & pts_wt5 ≥ 10), STRONG (pts_wt5 ≥ 14), SOLID (pts_wt5 ≥ 10), BENCH
+- `eff_pts_wt5 = pts_wt5 × (1.5 if hot_take else 1.0)`
+- Tiers: HOT TAKE (hot_take & pts_wt5 ≥ 10), STRONG (≥ 14), SOLID (≥ 10), BENCH
 - Output: `output/shortlist_MD{N}.csv`
 
 ---
 
-## Phase 2b — Two-Model HSHT System
+## Phase 2b — Two-Model HSHT System ✅
 
-### Strategic concept: High Scoring Hot Take (HSHT)
+### Model A — Pick Rate: `03_model_pickrate.R` ✅
 
-The ×2.25 captain + hot-take stack is the single highest-leverage decision. A HSHT candidate is a player who is both predicted to score well AND likely to be overlooked by the crowd (pick rate ≤ 3%). The key insight is that **these two signals are not independent** — the crowd chases last week's performance, creating a lag that the model can exploit.
+**Framework:** Bayesian beta regression (`brms`), upgraded from initial `betareg` prototype.
 
-**HSHT score:**
+**Key design decisions:**
+- Response squeezed to open (0,1) per Smithson & Verkuilen (2006): `y' = (y*(n-1) + 0.5) / n`
+- Dispersion sub-model (`phi ~`) captures that popular players are *more* volatile than obscure ones
+- Player random effects in both mu and phi formulas
+- `p_hot_take = colMeans(posterior_epred(fit) <= 0.03)` — proper posterior probability, not a point estimate
+
+**Formula:**
+```r
+bf(pr_01 ~ pr_lag1_01 + pr_vel_01 + pts_wt5 + started_lag1 +
+           n_sub3pct + goals_lag1 + position +
+           min_trend_sc + opp_xga_roll5 + (1 | player_id),
+   phi   ~ pr_lag1_01 + n_sub3pct + (1 | player_id))
 ```
-HSHT_score   = E(raw_points) × P(pick_rate ≤ 3%) × 1.5
-market_edge  = E(raw_points) / pred_pick_rate    # undervalued ratio — primary sort key
-captain_pts  = HSHT_score × 1.5
-```
+
+**Key findings from fitted model:**
+- Pick rate is strongly autocorrelated (`pr_lag1_01` dominant predictor)
+- Velocity is mean-reverting — crowd overshoots after good games then fades
+- `n_sub3pct` tightens phi: long-obscure players are very predictably obscure (`phi_n_sub3pct ≈ +0.13`)
+- Popular players have higher pick rate variance (`phi_pr_lag1_01 ≈ −2.58`)
+- `goals_lag1` spikes pick rate (crowd reacts to visible events)
+
+**Output:** `pred_pick_rate_MD{N}.rds` — posterior mean + 80% CI + `p_hot_take` per player.
 
 ---
 
-### Model A — Pick Rate Prediction: `03_model_pickrate.R`
+### Model B — Points: `03_model_points.R` ✅
 
-**Goal:** Predict next-matchday pick rate as a continuous value.
+**Framework:** brms hurdle-lognormal hierarchical model with player random effects.
 
-- Framework: beta regression (pick_rate is 0–1 bounded) or log-normal if zero-inflated
-- Target: `pick_rate` (next matchday)
-- Key features: `pick_rate_roll3`, `pick_rate_trend`, `pts_roll3` (lagged — crowd reacts to last MD), `position`, team tier
-- Critical constraint: only 14 MDs of pick_rate data — keep model simple, avoid overfitting
-- Output: `pred_pick_rate` per player per upcoming MD
-- Validate: train on MDs 93–103, test on 104–106
+**Key design decisions:**
+- Hurdle component handles the structural mass at 0 (player didn't play / scored nothing)
+- Lognormal component captures the right-skewed raw points distribution
+- Player random effects for both hurdle and lognormal components
 
-**Design note:** The crowd lags by ~1 MD. A player who scored big in MD N will be picked more in MD N+1. This lag is the exploitable signal — find players whose `pred_pts` (Model B) outpaces their `pred_pick_rate` (Model A).
+**Output:** `pred_points_MD{N}.rds` + `hsht_MD{N}.rds` — combined per-player table with:
 
----
-
-### Model B — Points Prediction: `03_model_points.R`
-
-**Goal:** Replace weighted average with a distributional prediction.
-
-- Framework: `brms` — hierarchical model with player-level random effects
-- Target: `raw_points` (pre-multiplier; `total_points` from API includes hot-take ×1.5)
-- Features: form features, metric-level rates (goals/90, mins_roll3, pts_sd5), fixture difficulty (opp_xga_roll5), home_flag, position, pts_momentum
-- Output: posterior predictive distribution per player — mean + 90% credible interval
-- Uncertainty matters: for captain, prefer low-variance + high-mean; for hot-take, variance matters less
-- Validate: train on MDs 93–101, test on 102–106
+| Column | Description |
+|---|---|
+| `pred_pts_mean` | Posterior mean expected raw points |
+| `pred_pts_lo80` / `pred_pts_hi80` | 80% credible interval |
+| `pred_pick_rate` | Posterior mean predicted pick rate (%) |
+| `pred_pr_lo80` / `pred_pr_hi80` | 80% CI on pick rate |
+| `p_hot_take` | Posterior P(pick rate ≤ 3%) |
+| `hsht_score` | `pred_pts_mean × P(HT) × 1.5` |
+| `market_edge` | `pred_pts_mean / pred_pick_rate` |
 
 ---
 
-## Phase 3 — Lineup Optimizer: `04_optimizer.R`
+## Phase 3 — Lineup Optimizer: `04_optimizer.R` ✅
 
-**Goal:** Select optimal full 11-player lineup.
+**Framework:** `ompr` ILP solved with GLPK.
 
-- Framework: `ompr` (ILP)
-- Decision variables: binary player selection, binary captain flag
-- Constraints: exactly 11 players, exactly 1 captain, max 1 per club, formation rules
-- Objective: maximise `sum(eff_pts)` where captain gets additional ×1.5 boost
-- HSHT logic: optimizer explicitly considers `market_edge` score to surface ×2.25 stack candidates
+Produces **two lineups** per run:
+- **Baseline** — true EV objective: `pred_pts_mean × (1 + 0.5 × P(HT))`
+- **HSHT** — weighted composite: `α × pred_pts_mean + (1−α) × hsht_score` (default α = 0.7)
 
----
+Captain bonus: `0.5 × pred_pts_mean` only — no P(HT) in captain objective (strategic decision).
 
-## Phase 4 — Dashboard: `05_dashboard.R`
+Constraints: exactly 11 players, max 1 per club, G=1, D∈[3,5], M∈[3,6], F∈[1,3], exactly 1 captain.
 
-- Shiny app: Shortlist / Lineup / Historical accuracy tabs
-- Fixture difficulty heatmap per club
-- Pick rate trend sparklines per player
-- One-click lineup generation + captain recommendation
-- Track actual vs predicted points each matchday
+Output: `output/lineup_MD{N}.csv` with both lineups + console diff.
 
 ---
 
-## Milestone plan
+## Phase 4 — Dashboard: `05_dashboard.R` ✅ (v1)
 
-| Target | Deliverable |
+**Framework:** Shiny + bslib (`page_navbar`), ggplot2 pitch visualization, DT.
+
+Three tabs:
+- **Lineup** — ggplot2 schematic pitch with player labels (gold = captain, green = hot-take), value boxes (formation, predicted total, captain, hot-take count), lineup table
+- **Shortlist** — DT table with position/pts/P(HT) filters, P(HT) color gradient, CSV/Excel export, pick rate 80% CI columns
+- **Diagnostics** — predicted vs observed pick rate scatter, P(HT) distribution histogram, per-player pick rate history with prediction CI overlay
+
+UI polish improvements tracked in **issue #11**.
+
+---
+
+## Milestone log
+
+| Date | Deliverable |
 |---|---|
 | 2026-04-28 ✅ | Pick rates backfilled via PDFs; `00_load_pick_rates.R` complete |
-| 2026-04-29 ✅ | `02_features.R` + `03_scorer_v1.R` complete; MD107 shortlist generated |
-| 2026-04-29 ✅ | hot-take double-counting bug fixed (Issue #2); HSHT strategy defined |
-| Week of 2026-05-05 | Metric-level features added to `02_features.R`; worldfootballR xGA data fetched |
-| Week of 2026-05-05 | Model A (`03_model_pickrate.R`) fit and validated |
-| Week of 2026-05-05 | Model B (`03_model_points.R`) fit and validated |
-| Week of 2026-05-12 | Full lineup optimizer (`04_optimizer.R`) with HSHT captain logic |
-| Week of 2026-05-19 | Shiny dashboard (`05_dashboard.R`) |
+| 2026-04-29 ✅ | `02_features.R` + `03_scorer_v1.R`; MD107 shortlist generated |
+| 2026-04-29 ✅ | Hot-take double-counting bug fixed (issue #2); HSHT strategy defined |
+| 2026-04-30 ✅ | `03_model_pickrate.R` — brms Beta regression with dispersion sub-model (issue #10) |
+| 2026-04-30 ✅ | `04_optimizer.R` — ILP optimizer, baseline + HSHT lineups (issue #7) |
+| 2026-05-02 ✅ | `03_model_points.R` — brms hurdle-lognormal points model |
+| 2026-05-02 ✅ | `05_dashboard.R` — Shiny dashboard v1 (issue #11 open for polish) |
+
+---
+
+## Open work
+
+| Issue | Description | Priority |
+|---|---|---|
+| #11 | Dashboard UI polish (label overlap, scroll, loading states) | Low |
 
 ---
 
 ## Stack
 
 - **Language**: R
-- **Key packages**: httr, jsonlite, purrr, dplyr, here, brms, ompr, worldfootballR, shiny
+- **Key packages**: httr, jsonlite, purrr, dplyr, slider, here, brms, ompr, ompr.roi, ROI.plugin.glpk, worldfootballR, shiny, bslib, DT, ggplot2
 - **Data**: scraped from manager-united.de API via session-cookie auth
-- **External data**: FBRef via worldfootballR (fixture difficulty / xG)
+- **External data**: FBRef via worldfootballR (opponent xGA / fixture difficulty)
+- **Current dataset**: Season 9 (Jan 2026+), MDs 93–107, ~430 players
