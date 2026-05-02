@@ -1,96 +1,153 @@
-library(betareg)   # install.packages("betareg") if missing
+library(brms)
 library(dplyr)
 library(here)
 
 NEXT_MD <- 107L
 
-# ---- 1. Load features ----
-features <- readRDS(here("data", "processed", "features.rds"))
+# ---- 1. Load data ----
+features         <- readRDS(here("data", "processed", "features.rds"))
+fixture_features <- readRDS(here("data", "processed", "fixture_features.rds"))
 
-# pick_rate is in percent (0-100); only rows with PDF pick rate data are usable
-# Lag features: the crowd's pick decision for matchday t is driven by what
-# happened at t-1, so we use t-1 pick rate and form as predictors of t pick rate.
+message("Features: ", nrow(features), " rows | ",
+        n_distinct(features$player_id), " players | ",
+        n_distinct(features$matchday_id), " matchdays")
+
+# ---- 2. Build model dataset ----
+# Keep only rows with actual pick rate observations AND all required predictors.
+# pr_velocity requires two prior MDs of pick rate data (pr_lag2 non-NA).
+# min_trend requires two prior MDs of minutes data.
+# Response squeezed to open (0, 1) per Smithson & Verkuilen (2006):
+#   y' = (y * (n - 1) + 0.5) / n
 model_data <- features |>
-  filter(!is.na(pick_rate)) |>
-  arrange(player_id, matchday_id) |>
-  group_by(player_id) |>
-  mutate(
-    pr_lag1      = lag(pick_rate) / 100,
-    pts_lag1     = lag(pts_wt5),
-    started_lag1 = as.integer(coalesce(lag(started_pdf), FALSE))
+  filter(
+    !is.na(pick_rate),
+    !is.na(pr_lag1),
+    !is.na(pr_velocity),
+    !is.na(min_trend)
   ) |>
-  ungroup() |>
-  filter(!is.na(pr_lag1), !is.na(pts_lag1))
+  left_join(
+    fixture_features |> rename(team_name = team),
+    by = c("matchday_id", "team_name")
+  ) |>
+  filter(!is.na(opp_xga_roll5)) |>
+  mutate(
+    n_rows       = n(),
+    pr_01        = (pick_rate / 100 * (n_rows - 1) + 0.5) / n_rows,
+    pr_lag1_01   = pr_lag1 / 100,
+    pr_vel_01    = pr_velocity / 100,
+    min_trend_sc = min_trend / 90,       # scale to roughly [-1, 1]
+    goals_lag1   = coalesce(goals_lag1, 0)
+  )
 
 message("Training rows: ", nrow(model_data),
         " | players: ", n_distinct(model_data$player_id),
         " | matchdays: ", paste(range(model_data$matchday_id), collapse = "-"))
 
-# ---- 2. Beta regression ----
-# Response must be in open interval (0, 1); apply Smithson & Verkuilen (2006)
-# squeeze: y' = (y * (n-1) + 0.5) / n
-n <- nrow(model_data)
-model_data <- model_data |>
-  mutate(
-    pr     = pick_rate / 100,
-    pr_adj = (pr * (n - 1) + 0.5) / n
-  )
+# ---- 3. Fit brms Bayesian beta regression ----
+# Mean (mu) formula: crowd pick rate is driven by:
+#   - where pick rate was last MD (pr_lag1_01) — strong autocorrelation
+#   - direction of crowd interest (pr_vel_01) — going up or down
+#   - player recent form (pts_wt5) — crowd chases performance
+#   - whether player started last MD (started_lag1)
+#   - consecutive MDs below 3% (n_sub3pct) — crowd discovery lag
+#   - goals scored last MD (goals_lag1) — high-visibility events spike pick rate
+#   - position — GKs have structurally different crowd dynamics
+#   - playing time trend (min_trend_sc) — more minutes → more crowd attention
+#   - fixture difficulty (opp_xga_roll5) — crowd piles into easy fixtures
+#   - player random effect — captures stable star-power / obscurity baseline
+#
+# Precision (phi) formula: how predictable is this player's pick rate?
+#   - high pr_lag1 → more stable (popular players stay popular)
+#   - more consecutive sub-3% MDs → more stable in obscurity
+#   - player random effect — some players are inherently volatile
+priors <- c(
+  prior(normal(0, 2),    class = Intercept),
+  prior(normal(0, 1),    class = b),
+  prior(exponential(1),  class = sd),
+  prior(normal(3, 1),    class = Intercept, dpar = phi),  # exp(3) ≈ 20: moderate precision
+  prior(normal(0, 1),    class = b,         dpar = phi),
+  prior(exponential(1),  class = sd,        dpar = phi)
+)
 
-fit <- betareg(
-  pr_adj ~ pr_lag1 + pts_lag1 + started_lag1 + position,
-  data = model_data,
-  link = "logit"
+fit <- brm(
+  bf(pr_01 ~ pr_lag1_01 + pr_vel_01 + pts_wt5 + started_lag1 +
+             n_sub3pct + goals_lag1 + position +
+             min_trend_sc + opp_xga_roll5 + (1 | player_id),
+     phi   ~ pr_lag1_01 + n_sub3pct + (1 | player_id)),
+  data       = model_data,
+  family     = Beta(),
+  prior      = priors,
+  chains     = 4,
+  iter       = 2000,
+  warmup     = 1000,
+  cores      = parallel::detectCores(),
+  seed       = 42,
+  file       = here("data", "processed", "fit_pickrate_model"),
+  file_refit = "on_change"
 )
 
 print(summary(fit))
 
-# ---- 3. Predict for MD107 ----
-# Predictor values = each player's most recent observed matchday
+# ---- 4. Predict for NEXT_MD ----
+# Use each player's most recent observed matchday as predictor values.
+# Join fixture features for NEXT_MD to get opponent difficulty.
 last_obs <- features |>
-  filter(!is.na(pick_rate), !is.na(pts_wt5)) |>
+  filter(!is.na(pick_rate), !is.na(pr_lag1), !is.na(pr_velocity), !is.na(min_trend)) |>
   group_by(player_id) |>
   slice_max(matchday_id, n = 1, with_ties = FALSE) |>
   ungroup() |>
   mutate(
-    pr_lag1      = pick_rate / 100,
-    pts_lag1     = pts_wt5,
-    started_lag1 = as.integer(coalesce(started_pdf, FALSE))
+    pr_lag1_01   = pr_lag1 / 100,
+    pr_vel_01    = pr_velocity / 100,
+    min_trend_sc = min_trend / 90,
+    goals_lag1   = coalesce(goals_lag1, 0),
+    matchday_id  = NEXT_MD
+  ) |>
+  left_join(
+    fixture_features |>
+      filter(matchday_id == NEXT_MD) |>
+      rename(team_name = team),
+    by = c("matchday_id", "team_name")
   )
 
-pred_mu  <- predict(fit, newdata = last_obs, type = "response")
-pred_phi <- predict(fit, newdata = last_obs, type = "precision")
+message("Predicting for ", nrow(last_obs), " players (MD", NEXT_MD, ")")
 
-# P(pick_rate <= 3%) from the fitted Beta(mu*phi, (1-mu)*phi) distribution
-p_hot_take <- pbeta(0.03, shape1 = pred_mu * pred_phi,
-                          shape2 = (1 - pred_mu) * pred_phi)
+# posterior_epred gives the posterior distribution of mu (expected pick rate).
+# Each column is a player; each row is a posterior draw.
+# p_hot_take = fraction of draws where mu <= 0.03 — a proper posterior probability.
+pdraws <- posterior_epred(fit, newdata = last_obs, allow_new_levels = TRUE)
 
 predictions <- last_obs |>
   mutate(
     matchday_id    = NEXT_MD,
-    pred_pick_rate = round(pred_mu * 100, 2),
-    p_hot_take     = round(p_hot_take, 4)
+    pred_pick_rate = round(colMeans(pdraws) * 100, 2),
+    pred_pr_lo80   = round(apply(pdraws, 2, quantile, 0.10) * 100, 2),
+    pred_pr_hi80   = round(apply(pdraws, 2, quantile, 0.90) * 100, 2),
+    p_hot_take     = round(colMeans(pdraws <= 0.03), 4)
   ) |>
   select(player_id, first_name, last_name, position, team_name, matchday_id,
          pick_rate_last = pick_rate, pts_wt5_last = pts_wt5,
-         pred_pick_rate, p_hot_take)
+         pred_pick_rate, pred_pr_lo80, pred_pr_hi80, p_hot_take)
 
-saveRDS(predictions, here("data", "processed", "pred_pick_rate_MD107.rds"))
-message("\nPredictions saved: ", nrow(predictions), " players")
+out_path <- here("data", "processed", paste0("pred_pick_rate_MD", NEXT_MD, ".rds"))
+saveRDS(predictions, out_path)
+message("\nPredictions saved: ", nrow(predictions), " players → ", out_path)
 
-# ---- 4. Preview ----
-cat("\n=== TOP HSHT CANDIDATES (p_hot_take * pts_wt5_last) ===\n")
+# ---- 5. Preview ----
+cat("\n=== CONFIDENT HOT-TAKES (p_hot_take >= 0.5, sorted by pts_wt5) ===\n")
 predictions |>
-  mutate(hsht_proxy = round(p_hot_take * pts_wt5_last, 3)) |>
-  arrange(desc(hsht_proxy)) |>
+  filter(p_hot_take >= 0.5) |>
+  arrange(desc(p_hot_take), desc(pts_wt5_last)) |>
   select(first_name, last_name, position, team_name,
-         pick_rate_last, pred_pick_rate, p_hot_take, pts_wt5_last, hsht_proxy) |>
-  head(20) |>
+         pick_rate_last, pred_pick_rate, pred_pr_lo80, pred_pr_hi80,
+         p_hot_take, pts_wt5_last) |>
   print(n = 20)
 
-cat("\n=== PLAYERS PREDICTED BELOW 3% (hot-take zone) ===\n")
+cat("\n=== BORDERLINE CASES (p_hot_take 0.3-0.5 — uncertain either side) ===\n")
 predictions |>
-  filter(pred_pick_rate <= 3) |>
+  filter(p_hot_take >= 0.3, p_hot_take < 0.5) |>
   arrange(desc(pts_wt5_last)) |>
   select(first_name, last_name, position, team_name,
-         pick_rate_last, pred_pick_rate, p_hot_take, pts_wt5_last) |>
-  print(n = 30)
+         pick_rate_last, pred_pick_rate, pred_pr_lo80, pred_pr_hi80,
+         p_hot_take, pts_wt5_last) |>
+  print(n = 20)

@@ -52,6 +52,12 @@ roll_metric <- function(data, label, col_name) {
 
 goals_roll <- roll_metric(players_long, "Tore", "goals_roll5")
 
+# Instantaneous goals per matchday (not rolled) — needed for goals_lag1 feature
+goals_per_md <- players_long |>
+  filter(metric_label == "Tore") |>
+  group_by(player_id, matchday_id) |>
+  summarise(goals_md = sum(value, na.rm = TRUE), .groups = "drop")
+
 # For minutes, fill 0 for matchdays where a player didn't appear so that
 # recent non-appearances correctly drag down min_roll5.
 all_mds <- sort(unique(player_md$matchday_id))
@@ -84,8 +90,10 @@ saveRDS(min_full, here("data", "processed", "min_full.rds"))
 message("min_full.rds: ", nrow(min_full), " rows | ", n_distinct(min_full$player_id), " players")
 
 player_form <- player_form |>
-  left_join(min_full,   by = c("player_id", "matchday_id")) |>
-  left_join(goals_roll, by = c("player_id", "matchday_id"))
+  left_join(min_full,    by = c("player_id", "matchday_id")) |>
+  left_join(goals_roll,  by = c("player_id", "matchday_id")) |>
+  left_join(goals_per_md, by = c("player_id", "matchday_id")) |>
+  mutate(goals_md = coalesce(goals_md, 0))
 
 # ---- 3. Join pick rates from PDFs ----
 pick_path <- here("data", "processed", "pick_rates.rds")
@@ -244,6 +252,34 @@ if (!file.exists(pick_path)) {
               by = c("player_id", "matchday_id")) |>
     mutate(hot_take = !is.na(pick_rate) & pick_rate <= 3.0)
 }
+
+# ---- 4. Pick-rate temporal features ----
+# Computed after the pick_rates join so they work regardless of whether
+# pick_rates.rds exists. Features depending on pick_rate will be NA when
+# pick_rate is NA.
+consecutive_true <- function(x) {
+  result <- integer(length(x))
+  count  <- 0L
+  for (i in seq_along(x)) {
+    count     <- if (isTRUE(x[i])) count + 1L else 0L
+    result[i] <- count
+  }
+  result
+}
+
+features <- features |>
+  arrange(player_id, matchday_id) |>
+  group_by(player_id) |>
+  mutate(
+    started_lag1 = as.integer(coalesce(lag(started_pdf), FALSE)),
+    pr_lag1      = lag(pick_rate),          # % units (0-100)
+    pr_lag2      = lag(pick_rate, 2),
+    pr_velocity  = pr_lag1 - pr_lag2,       # % pts per MD; negative = crowd losing interest
+    n_sub3pct    = consecutive_true(!is.na(pick_rate) & pick_rate <= 3),
+    goals_lag1   = lag(goals_md),           # goals scored last MD
+    min_trend    = min_roll5 - lag(min_roll5, 2)  # 2-MD change in playing time
+  ) |>
+  ungroup()
 
 saveRDS(features, here("data", "processed", "features.rds"))
 message("features.rds saved: ",
