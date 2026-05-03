@@ -32,29 +32,37 @@ player_meta <- features |>
   ungroup() |>
   select(player_id, position, team_name)
 
-pts_ff <- features |>
-  select(player_id, matchday_id, pts_wt5) |>
+# Forward-fill form features across the full min_full grid (which includes
+# 0-minute rows). This ensures recent non-appearances don't create NAs in
+# the lagged predictors — we carry the last observed form forward.
+form_ff <- features |>
+  select(player_id, matchday_id, pts_wt5, goals_roll5, assists_roll5, clean_sheet_roll5) |>
   right_join(min_full |> select(player_id, matchday_id),
              by = c("player_id", "matchday_id")) |>
   arrange(player_id, matchday_id) |>
   group_by(player_id) |>
-  fill(pts_wt5, .direction = "down") |>
+  fill(pts_wt5, goals_roll5, assists_roll5, clean_sheet_roll5, .direction = "down") |>
   ungroup()
 
 model_data <- min_full |>
   filter(matchday_id < NEXT_MD) |>
-  left_join(pts_ff  |> select(player_id, matchday_id, pts_wt5),
+  left_join(form_ff |> select(player_id, matchday_id, pts_wt5, goals_roll5, assists_roll5, clean_sheet_roll5),
             by = c("player_id", "matchday_id")) |>
   left_join(player_meta, by = "player_id") |>
   arrange(player_id, matchday_id) |>
   group_by(player_id) |>
   mutate(
-    pts_wt5_lag1   = lag(pts_wt5),
-    min_roll5_lag1 = lag(min_roll5)
+    pts_wt5_lag1             = lag(pts_wt5),
+    min_roll5_lag1           = lag(min_roll5),
+    goals_roll5_lag1         = lag(goals_roll5),
+    assists_roll5_lag1       = lag(assists_roll5),
+    clean_sheet_roll5_lag1   = lag(clean_sheet_roll5)
   ) |>
   ungroup() |>
   left_join(
-    features |> select(player_id, matchday_id, raw_points),
+    features |>
+      distinct(player_id, matchday_id, .keep_all = TRUE) |>
+      select(player_id, matchday_id, raw_points),
     by = c("player_id", "matchday_id")
   ) |>
   mutate(raw_points = coalesce(raw_points, 0)) |>
@@ -62,7 +70,12 @@ model_data <- min_full |>
     fixture_features |> rename(team_name = team),
     by = c("matchday_id", "team_name")
   ) |>
-  filter(!is.na(pts_wt5_lag1), !is.na(min_roll5_lag1), !is.na(opp_xga_roll5))
+  filter(!is.na(pts_wt5_lag1), !is.na(min_roll5_lag1), !is.na(opp_xga_roll5)) |>
+  mutate(
+    goals_roll5_lag1         = coalesce(goals_roll5_lag1, 0),
+    assists_roll5_lag1       = coalesce(assists_roll5_lag1, 0),
+    clean_sheet_roll5_lag1   = coalesce(clean_sheet_roll5_lag1, 0.5)
+  )
 
 message("Training rows: ", nrow(model_data),
         " | players: ", n_distinct(model_data$player_id),
@@ -89,7 +102,8 @@ priors <- c(
 )
 
 fit <- brm(
-  bf(raw_points_pos ~ pts_wt5_lag1 + min_roll5_lag1 + opp_xga_roll5 + position + (1 | player_id),
+  bf(raw_points_pos ~ pts_wt5_lag1 + min_roll5_lag1 + opp_xga_roll5 + position +
+                      goals_roll5_lag1 + assists_roll5_lag1 + clean_sheet_roll5_lag1 + (1 | player_id),
      hu              ~ min_roll5_lag1 + (1 | player_id)),
   data       = model_data,
   family     = hurdle_lognormal(),
@@ -123,8 +137,11 @@ last_obs <- features |>
   slice_max(matchday_id, n = 1, with_ties = FALSE) |>
   ungroup() |>
   mutate(
-    matchday_id  = NEXT_MD,
-    pts_wt5_lag1 = pts_wt5
+    matchday_id              = NEXT_MD,
+    pts_wt5_lag1             = pts_wt5,
+    goals_roll5_lag1         = coalesce(goals_roll5, 0),
+    assists_roll5_lag1       = coalesce(assists_roll5, 0),
+    clean_sheet_roll5_lag1   = coalesce(clean_sheet_roll5, 0.5)
   ) |>
   left_join(last_min, by = "player_id") |>
   left_join(

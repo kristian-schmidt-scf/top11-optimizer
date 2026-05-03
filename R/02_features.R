@@ -15,7 +15,16 @@ player_md <- players_long |>
     total_points = first(total_points),          # API value — includes hot-take ×1.5 when applicable
     raw_points   = sum(points, na.rm = TRUE),     # sum of metrics only, no multipliers
     .groups = "drop"
-  )
+  ) |>
+  # A player can appear under multiple game_ids for the same matchday if the API
+  # returns cup fixtures alongside league games. Keep the highest-scoring row so
+  # rolling features are computed on one row per player per matchday.
+  group_by(player_id, matchday_id) |>
+  slice_max(raw_points, n = 1, with_ties = FALSE) |>
+  ungroup()
+
+n_dupes <- nrow(player_md) - n_distinct(player_md[c("player_id", "matchday_id")])
+if (n_dupes > 0) warning(n_dupes, " duplicate (player, matchday) rows remain after dedup")
 
 # ---- 2. Rolling form features ----
 # Use raw_points (not total_points) so the hot-take multiplier in 03_scorer_v1.R
@@ -50,13 +59,80 @@ roll_metric <- function(data, label, col_name) {
     select(player_id, matchday_id, !!col_name)
 }
 
-goals_roll <- roll_metric(players_long, "Tore", "goals_roll5")
+# Goals and assists: use player_md as base so 0s are included for non-scoring
+# games — gives goals/assists per game played, not per goal/assist game.
+# goals_full also supplies goals_md (instantaneous) for the goals_lag1 feature.
+goals_full <- player_md |>
+  select(player_id, matchday_id) |>
+  left_join(
+    players_long |>
+      filter(metric_label == "Tore") |>
+      group_by(player_id, matchday_id) |>
+      summarise(goals_md = sum(value, na.rm = TRUE), .groups = "drop"),
+    by = c("player_id", "matchday_id")
+  ) |>
+  mutate(goals_md = coalesce(goals_md, 0L)) |>
+  arrange(player_id, matchday_id) |>
+  group_by(player_id) |>
+  mutate(goals_roll5 = slide_dbl(goals_md, mean, .before = 4, .complete = FALSE)) |>
+  ungroup()
 
-# Instantaneous goals per matchday (not rolled) — needed for goals_lag1 feature
-goals_per_md <- players_long |>
-  filter(metric_label == "Tore") |>
-  group_by(player_id, matchday_id) |>
-  summarise(goals_md = sum(value, na.rm = TRUE), .groups = "drop")
+goals_roll   <- goals_full |> select(player_id, matchday_id, goals_roll5)
+goals_per_md <- goals_full |> select(player_id, matchday_id, goals_md)
+
+assists_full <- player_md |>
+  select(player_id, matchday_id) |>
+  left_join(
+    players_long |>
+      filter(metric_label == "Vorlagen") |>
+      group_by(player_id, matchday_id) |>
+      summarise(assists_md = sum(value, na.rm = TRUE), .groups = "drop"),
+    by = c("player_id", "matchday_id")
+  ) |>
+  mutate(assists_md = coalesce(assists_md, 0L)) |>
+  arrange(player_id, matchday_id) |>
+  group_by(player_id) |>
+  mutate(assists_roll5 = slide_dbl(assists_md, mean, .before = 4, .complete = FALSE)) |>
+  ungroup()
+
+assists_roll <- assists_full |> select(player_id, matchday_id, assists_roll5)
+
+# Yellow cards are 0/1 per game — same 0-fill approach as above
+yellow_roll <- player_md |>
+  select(player_id, matchday_id) |>
+  left_join(
+    players_long |>
+      filter(metric_label == "Gelbe Karte") |>
+      group_by(player_id, matchday_id) |>
+      summarise(yellow = as.numeric(any(value > 0)), .groups = "drop"),
+    by = c("player_id", "matchday_id")
+  ) |>
+  mutate(yellow = coalesce(yellow, 0)) |>
+  arrange(player_id, matchday_id) |>
+  group_by(player_id) |>
+  mutate(yellow_roll5 = slide_dbl(yellow, mean, .before = 4, .complete = FALSE)) |>
+  ungroup() |>
+  select(player_id, matchday_id, yellow_roll5)
+
+# Clean sheet rate: rolling mean of (team conceded 0 goals that MD).
+# "Gegentore ALLE" and "Gegentore TW" only appear in the API when goals WERE
+# conceded (value > 0), so NA after the left join means clean sheet.
+# Computed per player rather than per team so it picks up partial appearances.
+cs_roll <- player_md |>
+  select(player_id, matchday_id) |>
+  left_join(
+    players_long |>
+      filter(metric_label %in% c("Gegentore", "Gegentore (Torwart)")) |>
+      group_by(player_id, matchday_id) |>
+      summarise(goals_conceded = sum(value, na.rm = TRUE), .groups = "drop"),
+    by = c("player_id", "matchday_id")
+  ) |>
+  mutate(clean_sheet = as.numeric(coalesce(goals_conceded, 0) == 0)) |>
+  arrange(player_id, matchday_id) |>
+  group_by(player_id) |>
+  mutate(clean_sheet_roll5 = slide_dbl(clean_sheet, mean, .before = 4, .complete = FALSE)) |>
+  ungroup() |>
+  select(player_id, matchday_id, clean_sheet_roll5)
 
 # For minutes, fill 0 for matchdays where a player didn't appear so that
 # recent non-appearances correctly drag down min_roll5.
@@ -90,10 +166,12 @@ saveRDS(min_full, here("data", "processed", "min_full.rds"))
 message("min_full.rds: ", nrow(min_full), " rows | ", n_distinct(min_full$player_id), " players")
 
 player_form <- player_form |>
-  left_join(min_full,    by = c("player_id", "matchday_id")) |>
-  left_join(goals_roll,  by = c("player_id", "matchday_id")) |>
-  left_join(goals_per_md, by = c("player_id", "matchday_id")) |>
-  mutate(goals_md = coalesce(goals_md, 0))
+  left_join(min_full,     by = c("player_id", "matchday_id")) |>
+  left_join(goals_roll,   by = c("player_id", "matchday_id")) |>
+  left_join(assists_roll, by = c("player_id", "matchday_id")) |>
+  left_join(yellow_roll,  by = c("player_id", "matchday_id")) |>
+  left_join(cs_roll,      by = c("player_id", "matchday_id")) |>
+  left_join(goals_per_md, by = c("player_id", "matchday_id"))
 
 # ---- 3. Join pick rates from PDFs ----
 pick_path <- here("data", "processed", "pick_rates.rds")
