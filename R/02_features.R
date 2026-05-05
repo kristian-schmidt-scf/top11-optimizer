@@ -183,6 +183,21 @@ if (!file.exists(pick_path)) {
 } else {
   pick_rates <- readRDS(pick_path)
 
+  # API-sourced pick rates (from spider Step 5) already have player_id — join directly.
+  # PDF-sourced pick rates (from 00_load_pick_rates.R) use player_name + team_name
+  # and require fuzzy name matching (see block below).
+  if ("player_id" %in% names(pick_rates)) {
+    pick_matched <- pick_rates |>
+      select(player_id, matchday_id, pick_rate) |>
+      mutate(started_pdf = NA_integer_)
+    message("Pick rates (API source): ", nrow(pick_matched), " rows | ",
+            n_distinct(pick_matched$player_id), " players | ",
+            n_distinct(pick_matched$matchday_id), " matchdays")
+    features <- player_form |>
+      left_join(pick_matched, by = c("player_id", "matchday_id")) |>
+      mutate(hot_take = !is.na(pick_rate) & pick_rate <= 3.0)
+  } else {
+
   # PDF short names → API full team names
   # Verify against unique(player_md$team_name) if join rate is low
   team_lookup <- tribble(
@@ -329,6 +344,7 @@ if (!file.exists(pick_path)) {
     left_join(pick_matched |> rename(started_pdf = started),
               by = c("player_id", "matchday_id")) |>
     mutate(hot_take = !is.na(pick_rate) & pick_rate <= 3.0)
+  } # end PDF branch
 }
 
 # ---- 4. Pick-rate temporal features ----
