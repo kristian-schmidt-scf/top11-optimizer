@@ -102,13 +102,20 @@ matchups <- fromJSON(rawToChar(resp_raw$content), simplifyVector = FALSE)
 
 next_md_fixtures <- map_dfr(matchups$games, function(g) {
   tibble(
-    home_team = trimws(g$home_team$name),
-    away_team = trimws(g$away_team$name)
+    home_team = stringr::str_squish(g$home_team$name),
+    away_team = stringr::str_squish(g$away_team$name)
   )
 })
 
 message("\nMD", NEXT_MD_ID, " fixtures fetched from API (", nrow(next_md_fixtures), " games):")
 print(next_md_fixtures)
+
+known_teams <- unique(team_xga$team)
+api_teams   <- unique(c(next_md_fixtures$home_team, next_md_fixtures$away_team))
+unmatched   <- setdiff(api_teams, known_teams)
+if (length(unmatched) > 0)
+  warning("API team names not in team_xga (name mismatch) — fix in 00b_fetch_fixtures.R:\n  ",
+          paste(unmatched, collapse = "\n  "))
 
 last_xga <- team_xga |>
   group_by(team) |>
