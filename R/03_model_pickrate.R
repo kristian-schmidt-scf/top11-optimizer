@@ -2,7 +2,7 @@ library(brms)
 library(dplyr)
 library(here)
 
-NEXT_MD <- 107L
+NEXT_MD <- 108L
 
 # ---- 1. Load data ----
 features         <- readRDS(here("data", "processed", "features.rds"))
@@ -107,7 +107,11 @@ last_obs <- features |>
       filter(matchday_id == NEXT_MD) |>
       rename(team_name = team),
     by = c("matchday_id", "team_name")
-  )
+  ) |>
+  filter(!is.na(opp_xga_roll5))
+
+if (nrow(last_obs) == 0)
+  stop("No players with MD", NEXT_MD, " fixture data — run 00b_fetch_fixtures.R first.")
 
 message("Predicting for ", nrow(last_obs), " players (MD", NEXT_MD, ")")
 
