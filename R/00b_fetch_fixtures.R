@@ -1,3 +1,6 @@
+library(curl)
+library(jsonlite)
+library(purrr)
 library(dplyr)
 library(slider)
 library(here)
@@ -5,7 +8,7 @@ library(here)
 # Season 9 constants
 MD_OFFSET  <- 75L   # matchday_id = BL_Spieltag + MD_OFFSET
 BL_WK_MIN  <- 18L   # first BL Spieltag in Season 9 (Rückrunde start, Jan 2026)
-NEXT_MD_ID <- 107L  # upcoming matchday
+NEXT_MD_ID <- 108L  # upcoming matchday
 
 # ---- 1. Derive team GA from all_players.rds ----
 # No external data source: actual goals conceded per game are in the spider data.
@@ -72,20 +75,40 @@ hist_fixture_features <- team_xga |>
   mutate(is_home = as.logical(NA)) |>
   select(matchday_id, team, is_home, opp_xga_roll5)
 
-# ---- 4. MD107 upcoming fixture features ----
-# Fixtures from GET /matchups?matchday_id=107 (2026-05-02/03)
-md107_fixtures <- tribble(
-  ~home_team,                  ~away_team,
-  "SV Werder Bremen",          "FC Augsburg",
-  "FC Bayern München",         "1. FC Heidenheim 1846",
-  "TSG Hoffenheim",            "VfB Stuttgart",
-  "Eintracht Frankfurt",       "Hamburger SV",
-  "1. FC Union Berlin",        "1. FC Köln",
-  "Bayer 04 Leverkusen",       "RB Leipzig",
-  "FC St. Pauli",              "1. FSV Mainz 05",
-  "Borussia Mönchengladbach",  "Borussia Dortmund",
-  "Sport-Club Freiburg",       "VfL Wolfsburg"
+# ---- 4. Upcoming matchday fixture features ----
+# Fetch fixtures live from the API — no need to update a hardcoded tribble each week.
+auth_file <- here("R", "auth.R")
+if (!file.exists(auth_file)) stop("R/auth.R not found — copy auth.R.example and add credentials.")
+source(auth_file)
+
+h_fix <- new_handle()
+handle_setopt(h_fix, cookie = COOKIE_HEADER,
+              useragent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+handle_setheaders(h_fix,
+  "accept"           = "application/json",
+  "origin"           = "https://game.manager-united.de",
+  "referer"          = "https://game.manager-united.de/",
+  "x-requested-with" = "XMLHttpRequest",
+  "x-xsrf-token"     = XSRF_TOKEN
 )
+
+matchups_url <- paste0("https://api.manager-united.de/api/v1/matchups?matchday_id=", NEXT_MD_ID)
+resp_raw <- curl_fetch_memory(matchups_url, handle = h_fix)
+if (resp_raw$status_code != 200)
+  stop("Matchups API returned ", resp_raw$status_code, " for MD", NEXT_MD_ID,
+       " — check auth.R credentials.")
+
+matchups <- fromJSON(rawToChar(resp_raw$content), simplifyVector = FALSE)
+
+next_md_fixtures <- map_dfr(matchups$games, function(g) {
+  tibble(
+    home_team = trimws(g$home_team$name),
+    away_team = trimws(g$away_team$name)
+  )
+})
+
+message("\nMD", NEXT_MD_ID, " fixtures fetched from API (", nrow(next_md_fixtures), " games):")
+print(next_md_fixtures)
 
 last_xga <- team_xga |>
   group_by(team) |>
@@ -93,18 +116,15 @@ last_xga <- team_xga |>
   ungroup() |>
   select(team, opp_xga_roll5 = xga_roll5)
 
-md107_fixture_features <- bind_rows(
-  md107_fixtures |> transmute(matchday_id = NEXT_MD_ID, team = home_team, opponent = away_team, is_home = TRUE),
-  md107_fixtures |> transmute(matchday_id = NEXT_MD_ID, team = away_team, opponent = home_team, is_home = FALSE)
+next_md_fixture_features <- bind_rows(
+  next_md_fixtures |> transmute(matchday_id = NEXT_MD_ID, team = home_team, opponent = away_team, is_home = TRUE),
+  next_md_fixtures |> transmute(matchday_id = NEXT_MD_ID, team = away_team, opponent = home_team, is_home = FALSE)
 ) |>
   left_join(last_xga |> rename(opponent = team), by = "opponent") |>
   select(matchday_id, team, is_home, opp_xga_roll5)
 
-message("\nMD107 fixtures (", nrow(md107_fixtures), " games):")
-print(md107_fixture_features, n = 20)
-
 # ---- 5. Save ----
-fixture_features <- bind_rows(hist_fixture_features, md107_fixture_features)
+fixture_features <- bind_rows(hist_fixture_features, next_md_fixture_features)
 
 saveRDS(fixture_features, here("data", "processed", "fixture_features.rds"))
 message("\nfixture_features.rds: ", nrow(fixture_features), " rows | ",
