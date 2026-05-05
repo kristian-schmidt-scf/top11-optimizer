@@ -15,10 +15,10 @@ Goal: maximize expected points via data-driven player selection.
 ## Stack
 
 - **Language**: R
-- **Key packages**: httr, jsonlite, purrr, dplyr, slider, here, brms, ompr, worldfootballR, shiny
+- **Key packages**: curl, jsonlite, purrr, dplyr, slider, here, brms, ompr, worldfootballR, shiny
 - **Data**: scraped from manager-united.de API via session-cookie auth
-- **Current dataset**: Season 9 (Jan 2026+), matchdays 93–106 complete, ~434 players, ~96k rows
-- **Season IDs**: Season 9 = BL 2025/26 Rückrunde (MDs 93–107). Season 7 = Hinrunde but has no per-metric breakdown — only multiplier summaries, not useful for modeling.
+- **Current dataset**: Season 9 (Jan 2026+), matchdays 93–108, ~448 players
+- **Season IDs**: Season 9 = BL 2025/26 Rückrunde (MDs 93–108). Season 7 = Hinrunde but has no per-metric breakdown — only multiplier summaries, not useful for modeling.
 
 ---
 
@@ -29,21 +29,22 @@ top11/
 ├── R/
 │   ├── auth.R.example           # Credential template — copy to auth.R and fill in
 │   ├── auth.R                   # Real credentials — gitignored, never committed
-│   ├── 00_load_pick_rates.R     # Parses pick rate PDFs → pick_rates.rds
-│   ├── 01_spider.R              # Scrapes player stats from the API
+│   ├── 00_load_pick_rates.R     # Parses pick rate PDFs → pick_rates.rds (legacy)
+│   ├── 00b_fetch_fixtures.R     # Fetches upcoming fixture list from API + builds opp xGA features
+│   ├── 01_spider.R              # Scrapes player stats + pick rates from the API
 │   ├── 02_features.R            # Feature engineering → features.rds
 │   ├── 03_scorer_v1.R           # Simple prototype scorer → shortlist_MD{N}.csv
-│   ├── 03_model_pickrate.R      # Model A: predict next-MD pick rate (planned)
-│   ├── 03_model_points.R        # Model B: predict next-MD raw points (planned)
-│   ├── 04_optimizer.R           # Lineup optimizer (planned)
-│   └── 05_dashboard.R           # Shiny dashboard (planned)
+│   ├── 03_model_pickrate.R      # Model A: Bayesian beta regression for pick rate
+│   ├── 03_model_points.R        # Model B: brms hurdle-lognormal points model
+│   ├── 04_optimizer.R           # ILP lineup optimizer (ompr + GLPK)
+│   └── 05_dashboard.R           # Shiny dashboard (bslib)
 ├── data/
 │   ├── raw/                     # PDFs and checkpoints — gitignored
-│   │   ├── checkpoints/         # Per-matchday .rds files
-│   │   └── Top11_*.pdf          # Pick rate PDFs (one per Spieltag)
+│   │   ├── checkpoints/         # Per-matchday .rds files (md_*.rds) + pick rate files (pr_*.rds)
+│   │   └── Top11_*.pdf          # Pick rate PDFs (legacy source, superseded by API)
 │   └── processed/               # Combined datasets — gitignored
 │       ├── all_players.rds      # Long format: one row per metric per player per MD
-│       ├── pick_rates.rds       # Pick rates from PDFs: one row per player per MD
+│       ├── pick_rates.rds       # Pick rates from API (player_id, matchday_id, pick_rate)
 │       └── features.rds         # Wide format: one row per player per MD
 ├── output/                      # Lineup recommendations — gitignored
 ├── docs/
@@ -72,6 +73,8 @@ All endpoints require session-cookie auth (see `R/auth.R`).
 | `GET /top11/points?matchday_id={id}&game=top11&user_id=859`     | User's points for a matchday                            |
 
 Auth expires mid-session — spider handles this gracefully and checkpoints progress.
+
+**Auth format** (`R/auth.R`): uses `COOKIE_HEADER` (raw cookie string, paste directly from DevTools — no encoding/decoding) and `XSRF_TOKEN` (URL-decoded header value). The spider uses the `curl` R package with a persistent handle; `sync_xsrf()` reads the rotated token from the cookie jar after each request. Do **not** use the old `COOKIES` named-vector format.
 
 ---
 
@@ -123,7 +126,7 @@ Full rules in `docs/Punktevergabe.txt`. Key items:
 - Select exactly **11 players** per matchday
 - Maximum **one player per Bundesliga club**
 - Formation rules: TBD (to be scraped/confirmed)
-- Season 9 current matchday: ~107
+- Season 9 current matchday: 108 (next to be played)
 
 ---
 

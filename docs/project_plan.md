@@ -1,6 +1,6 @@
 # Top 11 Optimizer — Project Plan
 
-_Last updated: 2026-05-02_
+_Last updated: 2026-05-05_
 
 ---
 
@@ -59,11 +59,11 @@ Captain bonus in the optimizer: `0.5 × pred_pts_mean` only — no P(HT) term.
 
 | Script | Output | Status |
 |---|---|---|
-| `00_load_pick_rates.R` | `pick_rates.rds` | ✅ Done — parses pick rate PDFs (one per matchday), fuzzy-matches player names |
-| `00b_fetch_fixtures.R` | `fixture_features.rds` | ✅ Done — pulls opponent xGA rolling averages via worldfootballR |
-| `01_spider.R` | `all_players.rds` | ✅ Done — resumable spider, session-cookie auth, per-matchday checkpoints |
+| `00_load_pick_rates.R` | `pick_rates.rds` | ✅ Legacy — PDF parsing + fuzzy name matching; superseded by spider Step 5 |
+| `00b_fetch_fixtures.R` | `fixture_features.rds` | ✅ Done — derives opp xGA from spider data; fetches upcoming fixture list live from API |
+| `01_spider.R` | `all_players.rds` + `pick_rates.rds` | ✅ Done — resumable spider (curl-based, persistent handle, XSRF auto-sync); Step 5 fetches pick rates directly from API |
 
-Pick rate data reliable from MD93 onwards (game rules changed). Spider handles auth expiry gracefully.
+Pick rate data from API (`player_pick_rates` field, 0–100% scale, `player_id` keyed — no fuzzy matching needed). Spider uses `curl` package instead of `httr` to avoid cookie double-encoding and XSRF rotation issues (issue #1). `02_features.R` detects API-sourced pick_rates by presence of `player_id` column and skips the PDF fuzzy-match block.
 
 ---
 
@@ -80,12 +80,13 @@ Wide format — one row per player per matchday. All features computed from `raw
 | `min_roll5` | Rolling mean minutes played; 0-filled for non-appearances |
 | `min_trend` | `min_roll5 − lag(min_roll5, 2)` — playing time momentum |
 | `goals_roll5` | Rolling mean goals scored |
+| `assists_roll5` | Rolling mean assists |
+| `clean_sheet_roll5` | Rolling mean clean sheet rate |
 | `goals_md` | Goals scored in a given matchday (instantaneous, not rolled) |
 | `goals_lag1` | Goals scored last matchday — crowd visibility spike signal |
-| `pick_rate` | From PDFs; NA where unavailable |
+| `pick_rate` | From API (spider Step 5); NA where unavailable |
 | `hot_take` | `pick_rate ≤ 3%` |
-| `started_pdf` | Whether player started, per PDF |
-| `started_lag1` | Whether player started last matchday |
+| `started_pdf` | NA when using API pick rates (no starting XI data from API) |
 | `pr_lag1`, `pr_lag2` | Lagged pick rates (% units, 0–100) |
 | `pr_velocity` | `pr_lag1 − pr_lag2` — crowd interest direction |
 | `n_sub3pct` | Consecutive matchdays with pick rate ≤ 3% — obscurity streak |
@@ -127,11 +128,13 @@ bf(pr_01 ~ pr_lag1_01 + pr_vel_01 + pts_wt5 +
 `started_lag1` dropped: posterior mean −0.008, 95% CI [−0.09, +0.08] — effectively zero. Also unavailable when using API-sourced pick rates (spider Step 5 has no starting XI data).
 
 **Key findings from fitted model:**
-- Pick rate is strongly autocorrelated (`pr_lag1_01` dominant predictor)
-- Velocity is mean-reverting — crowd overshoots after good games then fades
-- `n_sub3pct` tightens phi: long-obscure players are very predictably obscure (`phi_n_sub3pct ≈ +0.13`)
-- Popular players have higher pick rate variance (`phi_pr_lag1_01 ≈ −2.58`)
-- `goals_lag1` spikes pick rate (crowd reacts to visible events)
+- Pick rate is strongly autocorrelated (`pr_lag1_01 ≈ +4.74` logit — dominant predictor)
+- Velocity is mean-reverting (`pr_vel_01 ≈ −2.40`) — crowd overshoots after good games then fades
+- `min_trend_sc ≈ +0.72` — second-strongest fixed effect; rising minutes attracts crowd attention
+- `n_sub3pct ≈ −0.14` per MD tightens phi: long-obscure players are very predictably obscure (`phi_n_sub3pct ≈ +0.14`)
+- Popular players have higher pick rate variance (`phi_pr_lag1_01 ≈ −2.29`)
+- `goals_lag1 ≈ +0.18` spikes pick rate (crowd reacts to visible events)
+- Position effects negligible once form/history accounted for
 
 **Output:** `pred_pick_rate_MD{N}.rds` — posterior mean + 80% CI + `p_hot_take` per player.
 
@@ -200,6 +203,8 @@ UI polish improvements tracked in **issue #11**.
 | 2026-04-30 ✅ | `04_optimizer.R` — ILP optimizer, baseline + HSHT lineups (issue #7) |
 | 2026-05-02 ✅ | `03_model_points.R` — brms hurdle-lognormal points model |
 | 2026-05-02 ✅ | `05_dashboard.R` — Shiny dashboard v1 (issue #11 open for polish) |
+| 2026-05-05 ✅ | Issue #1 resolved — spider rewritten to use `curl` (persistent handle, XSRF auto-sync, raw cookie string) |
+| 2026-05-05 ✅ | Pick rates now fetched from API (spider Step 5); `00b_fetch_fixtures.R` fetches fixtures live; `started_lag1` dropped from pick rate model |
 
 ---
 
@@ -214,7 +219,7 @@ UI polish improvements tracked in **issue #11**.
 ## Stack
 
 - **Language**: R
-- **Key packages**: httr, jsonlite, purrr, dplyr, slider, here, brms, ompr, ompr.roi, ROI.plugin.glpk, worldfootballR, shiny, bslib, DT, ggplot2
-- **Data**: scraped from manager-united.de API via session-cookie auth
-- **External data**: FBRef via worldfootballR (opponent xGA / fixture difficulty)
-- **Current dataset**: Season 9 (Jan 2026+), MDs 93–107, ~430 players
+- **Key packages**: curl, jsonlite, purrr, dplyr, slider, here, brms, ompr, ompr.roi, ROI.plugin.glpk, shiny, bslib, DT, ggplot2
+- **Data**: scraped from manager-united.de API via session-cookie auth (`curl` package, persistent handle)
+- **External data**: opponent xGA derived from spider data (actual goals conceded); fixture schedule from API
+- **Current dataset**: Season 9 (Jan 2026+), MDs 93–108, ~448 players
