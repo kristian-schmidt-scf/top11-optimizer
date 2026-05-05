@@ -1,4 +1,4 @@
-library(httr)
+library(curl)
 library(jsonlite)
 library(purrr)
 library(dplyr)
@@ -11,35 +11,63 @@ auth_file <- here::here("R", "auth.R")
 if (!file.exists(auth_file)) stop("R/auth.R not found — copy auth.R.example and add credentials.")
 source(auth_file)
 
-HEADERS <- add_headers(
-  "accept"           = "application/json",
-  "origin"           = "https://game.manager-united.de",
-  "referer"          = "https://game.manager-united.de/",
-  "x-requested-with" = "XMLHttpRequest",
-  "x-xsrf-token"     = XSRF_TOKEN,
-  "user-agent"       = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-)
-
 BASE           <- "https://api.manager-united.de/api/v1"
 CHECKPOINT_DIR <- here::here("data", "raw", "checkpoints")
 dir.create(CHECKPOINT_DIR, recursive = TRUE, showWarnings = FALSE)
 
+# ---- Persistent curl handle ----
+# COOKIE_HEADER is a raw cookie string from auth.R — no encoding occurs here,
+# so Base64 values with %3D stay intact (httr's set_cookies() would double-encode them).
+# XSRF-TOKEN rotates on every response; sync_xsrf() keeps the request header current.
+h <- new_handle()
+handle_setopt(h,
+  cookie    = COOKIE_HEADER,
+  useragent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+)
+handle_setheaders(h,
+  "accept"           = "application/json",
+  "origin"           = "https://game.manager-united.de",
+  "referer"          = "https://game.manager-united.de/",
+  "x-requested-with" = "XMLHttpRequest",
+  "x-xsrf-token"     = XSRF_TOKEN
+)
+
+sync_xsrf <- function() {
+  jar  <- handle_cookies(h)
+  xsrf <- jar$value[jar$name == "XSRF-TOKEN"]
+  if (length(xsrf) == 1 && nchar(xsrf) > 0)
+    handle_setheaders(h, "x-xsrf-token" = xsrf)
+}
+
+build_url <- function(url, query) {
+  if (is.null(query) || length(query) == 0) return(url)
+  qs <- paste(names(query), vapply(query, as.character, character(1)),
+              sep = "=", collapse = "&")
+  paste0(url, "?", qs)
+}
+
 # ---- HTTP helper ----
 api_get <- function(url, query = NULL) {
-  r            <- GET(url, query = query, HEADERS, set_cookies(.cookies = COOKIES))
-  content_type <- headers(r)[["content-type"]] %||% ""
-  is_json      <- grepl("application/json", content_type, fixed = TRUE)
+  full_url <- build_url(url, query)
+  resp <- tryCatch(
+    curl_fetch_memory(full_url, handle = h),
+    error = function(e) { message("  CURL ERROR: ", conditionMessage(e)); NULL }
+  )
+  if (is.null(resp)) return(NULL)
+  sync_xsrf()
 
-  if (status_code(r) == 200 && is_json) {
-    fromJSON(content(r, as = "text", encoding = "UTF-8"), simplifyVector = FALSE)
-  } else if (status_code(r) == 200 && !is_json) {
+  hdr     <- rawToChar(resp$headers)
+  is_json <- grepl("application/json", hdr, ignore.case = TRUE)
+
+  if (resp$status_code == 200 && is_json) {
+    fromJSON(rawToChar(resp$content), simplifyVector = FALSE)
+  } else if (resp$status_code == 200) {
     message("AUTH EXPIRED (HTML returned with 200) — stopping. Refresh cookies and re-run.")
     "AUTH_EXPIRED"
-  } else if (status_code(r) == 404) {
+  } else if (resp$status_code == 404) {
     NULL  # no stats for this player/matchday — skip silently
   } else {
-    message("  FAILED ", status_code(r), " : ", url, " | query: ",
-            paste(names(query), query, sep = "=", collapse = "&"))
+    message("  FAILED ", resp$status_code, " : ", full_url)
     NULL
   }
 }

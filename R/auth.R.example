@@ -1,11 +1,18 @@
 # auth.R — NOT committed (see .gitignore)
 # Copy this file to R/auth.R and fill in your session credentials.
 # Refresh cookies after each session expiry.
+#
+# How to get these values:
+#   1. Log in at game.manager-united.de
+#   2. Open DevTools → Network → any /api/v1/ request → Headers → Request Headers
+#   3. Copy the full "Cookie:" header value into COOKIE_HEADER below
+#   4. Copy the "x-xsrf-token" header value into XSRF_TOKEN below
 
-XSRF_TOKEN <- "YOUR_XSRF_TOKEN_HERE"
+# Raw cookie string — paste the entire Cookie: header value from DevTools.
+# Must preserve %3D, %2B etc. as-is (no decoding or re-encoding).
+COOKIE_HEADER <- "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d=YOUR_REMEMBER_TOKEN; XSRF-TOKEN=YOUR_XSRF_TOKEN_URL_ENCODED; managerunited_session=YOUR_SESSION_TOKEN_URL_ENCODED"
 
-COOKIES <- c(
-  "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d" = "YOUR_REMEMBER_TOKEN",
-  "XSRF-TOKEN"            = XSRF_TOKEN,
-  "managerunited_session" = "YOUR_SESSION_TOKEN"
-)
+# The x-xsrf-token request header value — same as XSRF-TOKEN cookie but URL-decoded.
+# (e.g. if XSRF-TOKEN cookie is "abc%3D", XSRF_TOKEN should be "abc=")
+# After the first request the spider auto-syncs this from the rotated cookie.
+XSRF_TOKEN <- "YOUR_XSRF_TOKEN_DECODED"
