@@ -119,10 +119,10 @@ pdraws <- posterior_epred(fit, newdata = last_obs, allow_new_levels = TRUE)
 predictions <- last_obs |>
   mutate(
     matchday_id    = NEXT_MD,
-    pred_pick_rate = round(colMeans(pdraws) * 100, 2),
-    pred_pr_lo80   = round(apply(pdraws, 2, quantile, 0.10) * 100, 2),
-    pred_pr_hi80   = round(apply(pdraws, 2, quantile, 0.90) * 100, 2),
-    p_hot_take     = round(colMeans(pdraws <= 0.03), 4)
+    pred_pick_rate = round(colMeans(pdraws, na.rm = TRUE) * 100, 2),
+    pred_pr_lo80   = round(apply(pdraws, 2, quantile, 0.10, na.rm = TRUE) * 100, 2),
+    pred_pr_hi80   = round(apply(pdraws, 2, quantile, 0.90, na.rm = TRUE) * 100, 2),
+    p_hot_take     = round(colMeans(pdraws <= 0.03, na.rm = TRUE), 4)
   ) |>
   select(player_id, first_name, last_name, position, team_name, matchday_id,
          pick_rate_last = pick_rate, pts_wt5_last = pts_wt5,

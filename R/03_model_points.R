@@ -162,9 +162,9 @@ epred <- posterior_epred(fit, newdata = last_obs, allow_new_levels = TRUE)
 predictions <- last_obs |>
   mutate(
     matchday_id   = NEXT_MD,
-    pred_pts_mean = round(apply(epred, 2, mean), 2),
-    pred_pts_lo80 = round(apply(epred, 2, quantile, probs = 0.10), 2),
-    pred_pts_hi80 = round(apply(epred, 2, quantile, probs = 0.90), 2)
+    pred_pts_mean = round(apply(epred, 2, mean, na.rm = TRUE), 2),
+    pred_pts_lo80 = round(apply(epred, 2, quantile, probs = 0.10, na.rm = TRUE), 2),
+    pred_pts_hi80 = round(apply(epred, 2, quantile, probs = 0.90, na.rm = TRUE), 2)
   ) |>
   select(player_id, first_name, last_name, position, team_name, matchday_id,
          pts_wt5_last = pts_wt5, opp_xga_roll5,
