@@ -260,19 +260,17 @@ if (length(checkpoint_files) > 0) {
 PICKRATE_DIR <- here::here("data", "raw", "checkpoints")  # reuse same dir, different prefix
 
 parse_pickrate_response <- function(resp, player_id) {
-  # Handles the most likely response shapes. Add a message() + return(NULL) if
-  # neither branch matches so you can inspect the raw structure on first run.
-  entries <- resp$pickrates %||% resp$data %||% resp
+  # Response shape: {"player_pick_rates": {"93": 0.05, "94": 0.03, ...}}
+  # Names of the list are matchday_id strings; values are pick rates (0-1 scale).
+  entries <- resp$player_pick_rates
 
-  if (!is.list(entries) || length(entries) == 0) return(NULL)
+  if (is.null(entries) || length(entries) == 0) return(NULL)
 
-  map_dfr(entries, function(e) {
-    tibble(
-      player_id   = player_id,
-      matchday_id = e$matchday_id %||% e$matchdayId %||% NA_integer_,
-      pick_rate   = e$pick_rate   %||% e$pickRate   %||% e$rate %||% NA_real_
-    )
-  }) |>
+  tibble(
+    player_id   = player_id,
+    matchday_id = as.integer(names(entries)),
+    pick_rate   = as.numeric(unlist(entries))
+  ) |>
     filter(!is.na(matchday_id), !is.na(pick_rate))
 }
 
