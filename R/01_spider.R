@@ -18,25 +18,33 @@ dir.create(CHECKPOINT_DIR, recursive = TRUE, showWarnings = FALSE)
 # ---- Persistent curl handle ----
 # COOKIE_HEADER is a raw cookie string from auth.R — no encoding occurs here,
 # so Base64 values with %3D stay intact (httr's set_cookies() would double-encode them).
-# XSRF-TOKEN rotates on every response; sync_xsrf() keeps the request header current.
+# XSRF-TOKEN rotates on every response; set_headers()/sync_xsrf() keep it current.
 h <- new_handle()
 handle_setopt(h,
   cookie    = COOKIE_HEADER,
   useragent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 )
-handle_setheaders(h,
+
+# handle_setheaders() replaces ALL headers on each call, so sync_xsrf() must
+# always pass the full set — not just x-xsrf-token — or the others are dropped.
+HEADERS_BASE <- c(
   "accept"           = "application/json",
   "origin"           = "https://game.manager-united.de",
   "referer"          = "https://game.manager-united.de/",
-  "x-requested-with" = "XMLHttpRequest",
-  "x-xsrf-token"     = XSRF_TOKEN
+  "x-requested-with" = "XMLHttpRequest"
 )
+
+set_headers <- function(xsrf) {
+  do.call(handle_setheaders, c(list(h), as.list(HEADERS_BASE), list("x-xsrf-token" = xsrf)))
+}
+
+set_headers(XSRF_TOKEN)
 
 sync_xsrf <- function() {
   jar  <- handle_cookies(h)
   xsrf <- jar$value[jar$name == "XSRF-TOKEN"]
   if (length(xsrf) == 1 && nchar(xsrf) > 0)
-    handle_setheaders(h, "x-xsrf-token" = xsrf)
+    set_headers(xsrf)
 }
 
 build_url <- function(url, query) {
