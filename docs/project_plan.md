@@ -118,11 +118,13 @@ Simple ranked shortlist — no model training.
 
 **Formula:**
 ```r
-bf(pr_01 ~ pr_lag1_01 + pr_vel_01 + pts_wt5 + started_lag1 +
+bf(pr_01 ~ pr_lag1_01 + pr_vel_01 + pts_wt5 +
            n_sub3pct + goals_lag1 + position +
            min_trend_sc + opp_xga_roll5 + (1 | player_id),
    phi   ~ pr_lag1_01 + n_sub3pct + (1 | player_id))
 ```
+
+`started_lag1` dropped: posterior mean −0.008, 95% CI [−0.09, +0.08] — effectively zero. Also unavailable when using API-sourced pick rates (spider Step 5 has no starting XI data).
 
 **Key findings from fitted model:**
 - Pick rate is strongly autocorrelated (`pr_lag1_01` dominant predictor)

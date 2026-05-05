@@ -48,7 +48,6 @@ message("Training rows: ", nrow(model_data),
 #   - where pick rate was last MD (pr_lag1_01) — strong autocorrelation
 #   - direction of crowd interest (pr_vel_01) — going up or down
 #   - player recent form (pts_wt5) — crowd chases performance
-#   - whether player started last MD (started_lag1)
 #   - consecutive MDs below 3% (n_sub3pct) — crowd discovery lag
 #   - goals scored last MD (goals_lag1) — high-visibility events spike pick rate
 #   - position — GKs have structurally different crowd dynamics
@@ -70,7 +69,7 @@ priors <- c(
 )
 
 fit <- brm(
-  bf(pr_01 ~ pr_lag1_01 + pr_vel_01 + pts_wt5 + started_lag1 +
+  bf(pr_01 ~ pr_lag1_01 + pr_vel_01 + pts_wt5 +
              n_sub3pct + goals_lag1 + position +
              min_trend_sc + opp_xga_roll5 + (1 | player_id),
      phi   ~ pr_lag1_01 + n_sub3pct + (1 | player_id)),
