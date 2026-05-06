@@ -5,7 +5,7 @@ library(ompr.roi)
 library(ROI.plugin.glpk)
 
 # ---- Config ----
-NEXT_MD <- 107L
+NEXT_MD <- 108L
 # Weight on pred_pts_mean vs hsht_score in the HSHT objective.
 # 1.0 = pure expected points, 0.0 = pure hot-take hunting.
 ALPHA <- 0.7

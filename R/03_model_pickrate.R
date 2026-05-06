@@ -23,7 +23,8 @@ model_data <- features |>
     !is.na(pick_rate),
     !is.na(pr_lag1),
     !is.na(pr_velocity),
-    !is.na(min_trend)
+    !is.na(min_trend),
+    !is.na(pts_momentum)
   ) |>
   left_join(
     fixture_features |> rename(team_name = team),
@@ -31,12 +32,15 @@ model_data <- features |>
   ) |>
   filter(!is.na(opp_xga_roll5)) |>
   mutate(
-    n_rows       = n(),
-    pr_01        = (pick_rate / 100 * (n_rows - 1) + 0.5) / n_rows,
-    pr_lag1_01   = pr_lag1 / 100,
-    pr_vel_01    = pr_velocity / 100,
-    min_trend_sc = min_trend / 90,       # scale to roughly [-1, 1]
-    goals_lag1   = coalesce(goals_lag1, 0)
+    n_rows          = n(),
+    pr_01           = (pick_rate / 100 * (n_rows - 1) + 0.5) / n_rows,
+    pr_lag1_01      = pr_lag1 / 100,
+    pr_vel_01       = pr_velocity / 100,
+    min_trend_sc    = min_trend / 90,        # scale to roughly [-1, 1]
+    goals_lag1      = coalesce(goals_lag1, 0),
+    pts_momentum_sc = pts_momentum / 10,     # scale: typical range ~ [-1.5, 1.5]
+    hot_take_rate5  = coalesce(hot_take_rate5, 0),
+    start_rate5     = coalesce(start_rate5, 0.5)
   )
 
 message("Training rows: ", nrow(model_data),
@@ -48,10 +52,13 @@ message("Training rows: ", nrow(model_data),
 #   - where pick rate was last MD (pr_lag1_01) — strong autocorrelation
 #   - direction of crowd interest (pr_vel_01) — going up or down
 #   - player recent form (pts_wt5) — crowd chases performance
+#   - form momentum (pts_momentum_sc) — crowd chases improving, not just good
 #   - consecutive MDs below 3% (n_sub3pct) — crowd discovery lag
+#   - fraction of last 5 MDs below 3% (hot_take_rate5) — medium-term obscurity
 #   - goals scored last MD (goals_lag1) — high-visibility events spike pick rate
 #   - position — GKs have structurally different crowd dynamics
 #   - playing time trend (min_trend_sc) — more minutes → more crowd attention
+#   - start rate over last 5 MDs (start_rate5) — starters more visible to crowd
 #   - fixture difficulty (opp_xga_roll5) — crowd piles into easy fixtures
 #   - player random effect — captures stable star-power / obscurity baseline
 #
@@ -59,6 +66,7 @@ message("Training rows: ", nrow(model_data),
 #   - high pr_lag1 → more stable (popular players stay popular)
 #   - more consecutive sub-3% MDs → more stable in obscurity
 #   - player random effect — some players are inherently volatile
+#   (hot_take_rate5 and start_rate5 tested but null in phi — n_sub3pct subsumes them)
 priors <- c(
   prior(normal(0, 2),    class = Intercept),
   prior(normal(0, 1),    class = b),
@@ -71,7 +79,8 @@ priors <- c(
 fit <- brm(
   bf(pr_01 ~ pr_lag1_01 + pr_vel_01 + pts_wt5 +
              n_sub3pct + goals_lag1 + position +
-             min_trend_sc + opp_xga_roll5 + (1 | player_id),
+             min_trend_sc + opp_xga_roll5 +
+             hot_take_rate5 + start_rate5 + pts_momentum_sc + (1 | player_id),
      phi   ~ pr_lag1_01 + n_sub3pct + (1 | player_id)),
   data       = model_data,
   family     = Beta(),
@@ -96,11 +105,14 @@ last_obs <- features |>
   slice_max(matchday_id, n = 1, with_ties = FALSE) |>
   ungroup() |>
   mutate(
-    pr_lag1_01   = pr_lag1 / 100,
-    pr_vel_01    = pr_velocity / 100,
-    min_trend_sc = min_trend / 90,
-    goals_lag1   = coalesce(goals_lag1, 0),
-    matchday_id  = NEXT_MD
+    pr_lag1_01      = pr_lag1 / 100,
+    pr_vel_01       = pr_velocity / 100,
+    min_trend_sc    = min_trend / 90,
+    goals_lag1      = coalesce(goals_lag1, 0),
+    pts_momentum_sc = coalesce(pts_momentum / 10, 0),
+    hot_take_rate5  = coalesce(hot_take_rate5, 0),
+    start_rate5     = coalesce(start_rate5, 0.5),
+    matchday_id     = NEXT_MD
   ) |>
   left_join(
     fixture_features |>
