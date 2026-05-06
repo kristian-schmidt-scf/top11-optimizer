@@ -3,7 +3,7 @@ library(dplyr)
 library(tidyr)
 library(here)
 
-NEXT_MD <- 107L
+NEXT_MD <- 108L
 
 # ---- 1. Load data ----
 # NOTE: run 01_spider.R first (with fresh auth.R cookies) to scrape matchdays

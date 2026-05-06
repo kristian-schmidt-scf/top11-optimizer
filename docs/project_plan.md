@@ -1,6 +1,6 @@
 # Top 11 Optimizer — Project Plan
 
-_Last updated: 2026-05-05_
+_Last updated: 2026-05-06_
 
 ---
 
@@ -90,6 +90,13 @@ Wide format — one row per player per matchday. All features computed from `raw
 | `pr_lag1`, `pr_lag2` | Lagged pick rates (% units, 0–100) |
 | `pr_velocity` | `pr_lag1 − pr_lag2` — crowd interest direction |
 | `n_sub3pct` | Consecutive matchdays with pick rate ≤ 3% — obscurity streak |
+| `pts_sd5` | Rolling std dev of `raw_points` over last 5 MDs — score variance signal |
+| `pts_momentum` | `slide_mean(raw_points, 2) − lag(pts_roll3, 3)` — recent vs earlier form |
+| `goals_conceded_roll5` | Rolling mean goals conceded per MD (companion to `clean_sheet_roll5`) |
+| `start_rate5` | Rolling mean of started (not substitute) over last 5 appearances |
+| `pick_rate_roll5` | Rolling mean pick rate over last 5 MDs (NA-aware) |
+| `hot_take_rate5` | Rolling mean of `hot_take` indicator — how often the player is obscure |
+| `home_flag` | `TRUE` if playing at home; from `fixture_features.rds` (`is_home` column) |
 
 `min_full.rds` saved as a standalone intermediate (used by both models).
 
@@ -205,6 +212,7 @@ UI polish improvements tracked in **issue #11**.
 | 2026-05-02 ✅ | `05_dashboard.R` — Shiny dashboard v1 (issue #11 open for polish) |
 | 2026-05-05 ✅ | Issue #1 resolved — spider rewritten to use `curl` (persistent handle, XSRF auto-sync, raw cookie string) |
 | 2026-05-05 ✅ | Pick rates now fetched from API (spider Step 5); `00b_fetch_fixtures.R` fetches fixtures live; `started_lag1` dropped from pick rate model |
+| 2026-05-06 ✅ | Issue #9 resolved — `02_features.R` extended with 7 new features: `pts_sd5`, `pts_momentum`, `goals_conceded_roll5`, `start_rate5`, `pick_rate_roll5`, `hot_take_rate5`, `home_flag` |
 
 ---
 
@@ -212,7 +220,11 @@ UI polish improvements tracked in **issue #11**.
 
 | Issue | Description | Priority |
 |---|---|---|
+| #13 | Enrich pick rate model with new features from issue #9 | High |
+| #12 | Enrich points model with new features from issue #9 | High |
 | #11 | Dashboard UI polish (label overlap, scroll, loading states) | Low |
+| #6 | Position-specific sigma in points model | Medium |
+| #8 | Upgrade scorer to use model predictions | Medium |
 
 ---
 

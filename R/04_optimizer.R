@@ -29,18 +29,18 @@ message("MD", NEXT_MD, " | Players: ", n, " | Teams: ", n_teams,
         " M:", length(pos_M), " F:", length(pos_F))
 
 # ---- 2. ILP helper ----
-# obj_scores:  length-n selection objective per player
-# capt_bonus:  length-n incremental value of assigning captain to each player
-# label:       name for output column
-solve_lineup <- function(obj_scores, capt_bonus, label) {
+# obj_scores: length-n selection objective per player
+# pred_pts:   length-n raw predicted points (used for captain bonus, always pts-based)
+# label:      name for output column
+solve_lineup <- function(obj_scores, pred_pts, label) {
 
   model <- MIPModel() |>
     add_variable(x[i],    i = 1:n, type = "binary") |>
     add_variable(capt[i], i = 1:n, type = "binary") |>
-    # Objective: selection value + incremental captain bonus
+    # Objective: selection value + captain bonus (0.5 × raw pts for the captain)
     set_objective(
       sum_expr(colwise(obj_scores[i]) * x[i],          i = 1:n) +
-        sum_expr(colwise(capt_bonus[i]) * capt[i],     i = 1:n),
+        sum_expr(colwise(0.5 * pred_pts[i]) * capt[i], i = 1:n),
       "max"
     ) |>
     add_constraint(sum_expr(x[i],    i = 1:n) == 11L) |>
@@ -80,32 +80,21 @@ solve_lineup <- function(obj_scores, capt_bonus, label) {
 }
 
 # ---- 3. Run both optimizations ----
-# True EV per player: E[pts] = raw_pts × (1 + 0.5 × P(hot-take))
-pts_ev <- d$pred_pts_mean * (1 + 0.5 * d$p_hot_take)
-
-# Captain bonus is purely 0.5 × pred_pts_mean — no P(HT) adjustment.
-# Strategy: captain the most reliable high-scorer, not a hot-take prospect.
-# If a hot-take player's pick rate creeps above 3% the ×2.25 doesn't apply
-# and you end up multiplying a shaky score — not worth chasing.
-capt_bonus <- 0.5 * d$pred_pts_mean
-
-# HSHT composite uses raw pred_pts_mean (not pts_ev) so hot-take probability
-# isn't counted twice alongside hsht_score.
+pts       <- d$pred_pts_mean
 composite <- ALPHA * d$pred_pts_mean + (1 - ALPHA) * d$hsht_score
 
-message("\nSolving baseline lineup (objective: true EV = pts × (1 + 0.5 × P(HT)))...")
-baseline <- solve_lineup(pts_ev, capt_bonus, "baseline")
+message("\nSolving baseline lineup (objective: pred_pts_mean)...")
+baseline <- solve_lineup(pts, pts, "baseline")
 
 message("Solving HSHT lineup (objective: ", ALPHA, "*pts + ", round(1 - ALPHA, 1), "*hsht)...")
-hsht_lineup <- solve_lineup(composite, capt_bonus, "hsht")
+hsht_lineup <- solve_lineup(composite, pts, "hsht")
 
 # ---- 4. Pretty-print helper ----
 print_lineup <- function(lp, title) {
   capt_row   <- lp[lp$captain, ]
   pos_counts <- table(lp$position)
   formation  <- paste(pos_counts[c("D","M","F")], collapse = "-")
-  total_pred <- sum(lp$pred_pts_mean * (1 + 0.5 * lp$p_hot_take)) +
-               0.5 * capt_row$pred_pts_mean
+  total_pred <- sum(lp$pred_pts_mean) + 0.5 * capt_row$pred_pts_mean
 
   cat("\n", strrep("=", 70), "\n", sep = "")
   cat(" ", title, "\n")
