@@ -9,6 +9,9 @@ NEXT_MD <- 108L
 # Weight on pred_pts_mean vs hsht_score in the HSHT objective.
 # 1.0 = pure expected points, 0.0 = pure hot-take hunting.
 ALPHA <- 0.7
+# Captain pick-rate penalty: captain_score = pred_pts_mean * (1 - CAPTAIN_ALPHA * pick_rate).
+# 1.0 = full penalty (deprioritise popular captains), 0.0 = legacy (pure pred_pts_mean).
+CAPTAIN_ALPHA <- 1.0
 
 # ---- 1. Load HSHT predictions ----
 hsht_path <- here("data", "processed", paste0("hsht_MD", NEXT_MD, ".rds"))
@@ -83,11 +86,15 @@ solve_lineup <- function(obj_scores, pred_pts, label) {
 pts       <- d$pred_pts_mean
 composite <- ALPHA * d$pred_pts_mean + (1 - ALPHA) * d$hsht_score
 
+# Captain score penalises popular players: even if pred_pts is high, captaining
+# a player the whole field will also captain offers no relative advantage.
+captain_pts <- pmax(d$pred_pts_mean * (1 - CAPTAIN_ALPHA * d$pred_pick_rate / 100), 0)
+
 message("\nSolving baseline lineup (objective: pred_pts_mean)...")
-baseline <- solve_lineup(pts, pts, "baseline")
+baseline <- solve_lineup(pts, captain_pts, "baseline")
 
 message("Solving HSHT lineup (objective: ", ALPHA, "*pts + ", round(1 - ALPHA, 1), "*hsht)...")
-hsht_lineup <- solve_lineup(composite, pts, "hsht")
+hsht_lineup <- solve_lineup(composite, captain_pts, "hsht")
 
 # ---- 4. Pretty-print helper ----
 print_lineup <- function(lp, title) {
