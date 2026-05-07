@@ -149,7 +149,7 @@ cat("Captain (HSHT):    ", capt_hsht, "\n")
 dir.create(here("output"), showWarnings = FALSE, recursive = TRUE)
 
 out <- bind_rows(baseline, hsht_lineup) |>
-  select(lineup, captain, position, first_name, last_name, team_name,
+  select(lineup, captain, player_id, position, first_name, last_name, team_name,
          pred_pts_mean, pred_pts_lo80, pred_pts_hi80,
          pred_pick_rate, p_hot_take, hsht_score, captain_value, market_edge,
          matchday_id)

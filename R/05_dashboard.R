@@ -30,6 +30,12 @@ load_pr <- function(md) {
   readRDS(path)
 }
 
+load_regret <- function() {
+  path <- here("data", "processed", "regret_history.rds")
+  if (!file.exists(path)) return(NULL)
+  readRDS(path)
+}
+
 load_calib_data <- function() {
   feat_path <- here("data", "processed", "features.rds")
   if (!file.exists(feat_path)) return(NULL)
@@ -274,7 +280,35 @@ ui <- page_navbar(
     )
   ),
 
-  # ---- Tab 4: Calibration ----
+  # ---- Tab 4: Regret ----
+  nav_panel(
+    title = "Regret",
+    icon  = icon("scale-balanced"),
+
+    layout_columns(
+      col_widths = c(3, 3, 3, 3),
+      value_box("MDs analyzed",  textOutput("regret_n_mds"),      showcase = icon("calendar")),
+      value_box("Avg regret",    textOutput("regret_avg_regret"),  showcase = icon("triangle-exclamation")),
+      value_box("Avg model pts", textOutput("regret_avg_model"),   showcase = icon("chart-line")),
+      value_box("Avg shared",    textOutput("regret_avg_shared"),  showcase = icon("users"))
+    ),
+
+    card(
+      card_header("Matchday Summary"),
+      DTOutput("regret_summary_table")
+    ),
+
+    card(
+      card_header("Player Detail"),
+      layout_columns(
+        col_widths = c(3, 9),
+        selectInput("regret_md", "Matchday", choices = NULL),
+        DTOutput("regret_player_table")
+      )
+    )
+  ),
+
+  # ---- Tab 5: Calibration ----
   nav_panel(
     title = "Calibration",
     icon  = icon("bullseye"),
@@ -480,6 +514,97 @@ server <- function(input, output, session) {
         backgroundRepeat = "no-repeat",
         backgroundPosition = "center"
       )
+  })
+
+  # ---- Regret ----
+
+  r_regret <- reactive({ load_regret() })
+
+  observe({
+    d <- r_regret()
+    if (is.null(d)) return()
+    mds <- sort(unique(d$summary$matchday_id), decreasing = TRUE)
+    updateSelectInput(session, "regret_md",
+                      choices  = setNames(mds, paste("Spieltag", mds)),
+                      selected = mds[1])
+  })
+
+  output$regret_n_mds <- renderText({
+    d <- r_regret(); if (is.null(d)) return("0")
+    as.character(nrow(d$summary))
+  })
+
+  output$regret_avg_regret <- renderText({
+    d <- r_regret(); if (is.null(d)) return("—")
+    paste0(round(mean(d$summary$regret), 1), " pts")
+  })
+
+  output$regret_avg_model <- renderText({
+    d <- r_regret(); if (is.null(d)) return("—")
+    paste0(round(mean(d$summary$model_score), 1), " pts")
+  })
+
+  output$regret_avg_shared <- renderText({
+    d <- r_regret(); if (is.null(d)) return("—")
+    paste0(round(mean(d$summary$n_shared), 1), " / 11")
+  })
+
+  output$regret_summary_table <- renderDT({
+    d <- r_regret()
+    if (is.null(d)) return(datatable(data.frame(Message = "Run 06_regret.R first.")))
+
+    df <- d$summary |>
+      rename(
+        MD             = matchday_id,
+        `Model pts`    = model_score,
+        `Optimal pts`  = optimal_score,
+        `Regret`       = regret,
+        `Shared`       = n_shared,
+        `Model HTs`    = model_ht,
+        `Optimal HTs`  = optimal_ht
+      )
+
+    datatable(df, rownames = FALSE, options = list(dom = "t", pageLength = 30)) |>
+      formatStyle("Regret",
+                  color = styleInterval(0, c("inherit", "#E53935")),
+                  fontWeight = "bold")
+  })
+
+  output$regret_player_table <- renderDT({
+    d <- r_regret()
+    req(input$regret_md)
+    if (is.null(d)) return(datatable(data.frame()))
+
+    md_sel <- as.integer(input$regret_md)
+    df <- d$players |>
+      filter(matchday_id == md_sel) |>
+      mutate(
+        Name    = paste0(
+          if_else(is_model_captain,   "[MC] ", ""),
+          if_else(is_optimal_captain, "[OC] ", ""),
+          first_name, " ", last_name
+        ),
+        Status  = case_when(
+          in_model & in_optimal ~ "Both",
+          in_model              ~ "Model only",
+          TRUE                  ~ "Optimal only"
+        ),
+        `pick%` = round(actual_pick_rate, 1),
+        `E[pts] (pred)` = round(pred_pts_mean, 1),
+        `Actual pts`    = round(actual_pts, 1),
+        `Eff pts`       = round(eff_pts, 1)
+      ) |>
+      select(Status, Pos = position, Name, Club = team_name,
+             `E[pts] (pred)`, `Actual pts`, `pick%`, `Eff pts`) |>
+      arrange(factor(Status, levels = c("Both", "Optimal only", "Model only")),
+              desc(`Eff pts`))
+
+    datatable(df, rownames = FALSE, options = list(dom = "t", pageLength = 25)) |>
+      formatStyle("Status",
+                  backgroundColor = styleEqual(
+                    c("Both", "Optimal only", "Model only"),
+                    c("transparent", "#A5D6A740", "#E5393540")
+                  ))
   })
 
   # ---- Calibration ----
