@@ -144,16 +144,19 @@ last_obs <- features |>
 message("\nPlayers with MD", NEXT_MD, " fixture: ", nrow(last_obs))
 
 # Posterior expected value with 80% credible interval.
-# allow_new_levels = TRUE: for players not in training data, the model
-# samples a new random effect from the estimated RE distribution.
-epred <- posterior_epred(fit, newdata = last_obs, allow_new_levels = TRUE)
+# posterior_epred: draws of E[y|θ] — used for the mean (optimization target).
+# posterior_predict: draws from the full predictive distribution including
+#   lognormal variance + hurdle randomness — used for the 80% CI so that
+#   coverage reflects actual outcome uncertainty, not just parameter uncertainty.
+epred <- posterior_epred(fit,  newdata = last_obs, allow_new_levels = TRUE)
+ppred <- posterior_predict(fit, newdata = last_obs, allow_new_levels = TRUE)
 
 predictions <- last_obs |>
   mutate(
     matchday_id   = NEXT_MD,
-    pred_pts_mean = round(apply(epred, 2, mean, na.rm = TRUE), 2),
-    pred_pts_lo80 = round(apply(epred, 2, quantile, probs = 0.10, na.rm = TRUE), 2),
-    pred_pts_hi80 = round(apply(epred, 2, quantile, probs = 0.90, na.rm = TRUE), 2)
+    pred_pts_mean = round(apply(epred, 2, mean,                          na.rm = TRUE), 2),
+    pred_pts_lo80 = round(apply(ppred, 2, quantile, probs = 0.10, na.rm = TRUE), 2),
+    pred_pts_hi80 = round(apply(ppred, 2, quantile, probs = 0.90, na.rm = TRUE), 2)
   ) |>
   select(player_id, first_name, last_name, position, team_name, matchday_id,
          pts_wt5_last = pts_wt5, opp_xga_roll5,

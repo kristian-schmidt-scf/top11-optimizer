@@ -30,6 +30,50 @@ load_pr <- function(md) {
   readRDS(path)
 }
 
+load_calib_data <- function() {
+  feat_path <- here("data", "processed", "features.rds")
+  if (!file.exists(feat_path)) return(NULL)
+
+  pr_files  <- list.files(here("data", "processed"),
+                           pattern  = "^pred_pick_rate_MD\\d+\\.rds$",
+                           full.names = TRUE)
+  pts_files <- list.files(here("data", "processed"),
+                           pattern  = "^pred_points_MD\\d+\\.rds$",
+                           full.names = TRUE)
+
+  if (length(pr_files) == 0 && length(pts_files) == 0) return(NULL)
+
+  actuals <- readRDS(feat_path) |>
+    select(player_id, matchday_id,
+           actual_pick_rate = pick_rate,
+           actual_raw_pts   = raw_points) |>
+    distinct(player_id, matchday_id, .keep_all = TRUE)
+
+  pr_calib <- if (length(pr_files) > 0) {
+    bind_rows(lapply(pr_files, readRDS)) |>
+      inner_join(actuals |> select(player_id, matchday_id, actual_pick_rate),
+                 by = c("player_id", "matchday_id")) |>
+      filter(!is.na(actual_pick_rate))
+  } else NULL
+
+  pts_calib <- if (length(pts_files) > 0) {
+    bind_rows(lapply(pts_files, readRDS)) |>
+      inner_join(actuals |> select(player_id, matchday_id, actual_raw_pts),
+                 by = c("player_id", "matchday_id")) |>
+      filter(!is.na(actual_raw_pts))
+  } else NULL
+
+  if (is.null(pr_calib) && is.null(pts_calib)) return(NULL)
+  list(pr = pr_calib, pts = pts_calib)
+}
+
+no_data_plot <- function(msg = "No calibration data yet.\nRun predictions for a past matchday first.") {
+  ggplot() +
+    annotate("text", x = 0.5, y = 0.5, label = msg,
+             color = "grey60", size = 4.5, hjust = 0.5, vjust = 0.5) +
+    theme_void()
+}
+
 # ---- Pitch plot ----
 # Positions for 11 players on a schematic pitch (x=0-1 left→right, y=0-1 bottom→top).
 # Returns a data frame with x/y columns based on position and slot index within position.
@@ -228,6 +272,44 @@ ui <- page_navbar(
         plotOutput("diag_player_history", height = "300px")
       )
     )
+  ),
+
+  # ---- Tab 4: Calibration ----
+  nav_panel(
+    title = "Calibration",
+    icon  = icon("bullseye"),
+
+    layout_columns(
+      col_widths = c(3, 3, 3, 3),
+      value_box("MDs calibrated", textOutput("calib_n_mds"),   showcase = icon("calendar")),
+      value_box("PR RMSE",        textOutput("calib_pr_rmse"), showcase = icon("chart-line")),
+      value_box("Points CI cov.", textOutput("calib_pts_cov"), showcase = icon("bullseye")),
+      value_box("HT precision",   textOutput("calib_ht_prec"), showcase = icon("fire"))
+    ),
+
+    layout_columns(
+      col_widths = c(6, 6),
+      card(
+        card_header("Pick Rate: Predicted vs Actual (log scale)"),
+        plotOutput("calib_pr_scatter", height = "350px")
+      ),
+      card(
+        card_header("Hot-Take Model: Reliability Diagram"),
+        plotOutput("calib_reliability", height = "350px")
+      )
+    ),
+
+    layout_columns(
+      col_widths = c(7, 5),
+      card(
+        card_header("Points: Predicted vs Actual (played players only)"),
+        plotOutput("calib_pts_scatter", height = "350px")
+      ),
+      card(
+        card_header("Points Model: 80% CI Coverage by Position"),
+        plotOutput("calib_pts_coverage", height = "350px")
+      )
+    )
   )
 )
 
@@ -398,6 +480,137 @@ server <- function(input, output, session) {
         backgroundRepeat = "no-repeat",
         backgroundPosition = "center"
       )
+  })
+
+  # ---- Calibration ----
+
+  r_calib <- reactive({ load_calib_data() })
+
+  pos_colors <- c(G = "#FFD700", D = "#90CAF9", M = "#A5D6A7", F = "#FF8A65")
+
+  output$calib_n_mds <- renderText({
+    d <- r_calib()
+    if (is.null(d)) return("0")
+    mds <- unique(c(
+      if (!is.null(d$pr))  d$pr$matchday_id  else integer(0),
+      if (!is.null(d$pts)) d$pts$matchday_id else integer(0)
+    ))
+    as.character(length(mds))
+  })
+
+  output$calib_pr_rmse <- renderText({
+    d <- r_calib()
+    if (is.null(d) || is.null(d$pr) || nrow(d$pr) == 0) return("—")
+    rmse <- sqrt(mean((d$pr$pred_pick_rate - d$pr$actual_pick_rate)^2, na.rm = TRUE))
+    paste0(round(rmse, 1), " pp")
+  })
+
+  output$calib_pts_cov <- renderText({
+    d <- r_calib()
+    if (is.null(d) || is.null(d$pts) || nrow(d$pts) == 0) return("—")
+    cov <- mean(d$pts$actual_raw_pts >= d$pts$pred_pts_lo80 &
+                d$pts$actual_raw_pts <= d$pts$pred_pts_hi80, na.rm = TRUE)
+    paste0(round(cov * 100, 0), "%")
+  })
+
+  output$calib_ht_prec <- renderText({
+    d <- r_calib()
+    if (is.null(d) || is.null(d$pr) || nrow(d$pr) == 0) return("—")
+    flagged <- d$pr |> filter(p_hot_take >= 0.5)
+    if (nrow(flagged) == 0) return("—")
+    prec <- mean(flagged$actual_pick_rate <= 3, na.rm = TRUE)
+    paste0(round(prec * 100, 0), "%")
+  })
+
+  output$calib_pr_scatter <- renderPlot({
+    d <- r_calib()
+    if (is.null(d) || is.null(d$pr) || nrow(d$pr) == 0) return(no_data_plot())
+
+    d$pr |>
+      filter(actual_pick_rate > 0, pred_pick_rate > 0) |>
+      ggplot(aes(x = actual_pick_rate, y = pred_pick_rate, color = position)) +
+      geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
+      geom_hline(yintercept = 3, linetype = "dotted", color = "#4CAF50", linewidth = 0.7) +
+      geom_vline(xintercept = 3, linetype = "dotted", color = "#4CAF50", linewidth = 0.7) +
+      geom_point(alpha = 0.45, size = 2.5) +
+      scale_x_log10(labels = \(x) paste0(x, "%")) +
+      scale_y_log10(labels = \(x) paste0(x, "%")) +
+      scale_color_manual(values = pos_colors, name = "Position") +
+      labs(x = "Actual pick rate", y = "Predicted pick rate") +
+      theme_minimal(base_size = 13) +
+      theme(legend.position = "top")
+  })
+
+  output$calib_reliability <- renderPlot({
+    d <- r_calib()
+    if (is.null(d) || is.null(d$pr) || nrow(d$pr) == 0) return(no_data_plot())
+
+    rel_df <- d$pr |>
+      mutate(bin = cut(p_hot_take, breaks = seq(0, 1, by = 0.1),
+                       include.lowest = TRUE, right = FALSE)) |>
+      group_by(bin) |>
+      summarise(mid     = mean(p_hot_take),
+                frac_ht = mean(actual_pick_rate <= 3, na.rm = TRUE),
+                n       = n(),
+                .groups = "drop") |>
+      filter(!is.na(bin))
+
+    ggplot(rel_df, aes(x = mid, y = frac_ht)) +
+      geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
+      geom_line(color = "#FFD700", linewidth = 1) +
+      geom_point(aes(size = n), color = "#FFD700") +
+      scale_x_continuous(limits = c(0, 1),
+                         labels = \(x) paste0(x * 100, "%")) +
+      scale_y_continuous(limits = c(0, 1),
+                         labels = \(x) paste0(x * 100, "%")) +
+      scale_size_continuous(name = "n players", range = c(2, 8)) +
+      labs(x = "Predicted P(hot-take)",
+           y = "Actual fraction with pick rate ≤ 3%") +
+      theme_minimal(base_size = 13) +
+      theme(legend.position = "right")
+  })
+
+  output$calib_pts_scatter <- renderPlot({
+    d <- r_calib()
+    if (is.null(d) || is.null(d$pts) || nrow(d$pts) == 0) return(no_data_plot())
+
+    d$pts |>
+      filter(actual_raw_pts > 0) |>
+      ggplot(aes(x = actual_raw_pts, y = pred_pts_mean, color = position)) +
+      geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
+      geom_point(alpha = 0.45, size = 2.5) +
+      geom_smooth(aes(group = 1), method = "loess", se = FALSE,
+                  color = "white", linewidth = 0.8, formula = y ~ x) +
+      facet_wrap(~ position, nrow = 1) +
+      scale_color_manual(values = pos_colors) +
+      labs(x = "Actual raw points", y = "Predicted E[pts]") +
+      theme_minimal(base_size = 13) +
+      theme(legend.position = "none")
+  })
+
+  output$calib_pts_coverage <- renderPlot({
+    d <- r_calib()
+    if (is.null(d) || is.null(d$pts) || nrow(d$pts) == 0) return(no_data_plot())
+
+    cov_df <- d$pts |>
+      mutate(covered = actual_raw_pts >= pred_pts_lo80 & actual_raw_pts <= pred_pts_hi80) |>
+      group_by(position) |>
+      summarise(coverage = mean(covered, na.rm = TRUE),
+                n        = n(),
+                .groups  = "drop") |>
+      mutate(label = paste0(round(coverage * 100, 0), "%\n(n=", n, ")"))
+
+    ggplot(cov_df, aes(x = position, y = coverage, fill = position)) +
+      geom_col(alpha = 0.8) +
+      geom_text(aes(label = label), vjust = -0.3, color = "white", size = 4) +
+      geom_hline(yintercept = 0.80, linetype = "dashed", color = "#E53935", linewidth = 1) +
+      scale_fill_manual(values = pos_colors) +
+      scale_y_continuous(limits = c(0, 1.2),
+                         labels = \(x) paste0(x * 100, "%")) +
+      labs(x = NULL, y = "Coverage rate",
+           subtitle = "Dashed = target 80%") +
+      theme_minimal(base_size = 13) +
+      theme(legend.position = "none")
   })
 
   # ---- Diagnostics ----
