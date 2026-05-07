@@ -34,6 +34,44 @@ message("MD", NEXT_MD, " | Players: ", n, " | Teams: ", n_teams,
         " | G:", length(pos_G), " D:", length(pos_D),
         " M:", length(pos_M), " F:", length(pos_F))
 
+# ---- 1b. Confirmed starters (optional — run 00c_fetch_lineups.R first) ----
+# bench_mult = 0 for players whose team sheet is confirmed and they're not starting.
+# bench_mult = 1 for confirmed starters and anyone whose team hasn't released lineups.
+starters_path <- here("data", "processed", paste0("confirmed_starters_MD", NEXT_MD, ".rds"))
+bench_mult    <- rep(1.0, n)
+
+if (file.exists(starters_path)) {
+  confirmed_df <- readRDS(starters_path)
+
+  # Which teams have confirmed lineups (derived from starters file via player pool)
+  teams_confirmed <- d |>
+    filter(player_id %in% confirmed_df$player_id) |>
+    distinct(team_name) |>
+    pull(team_name)
+
+  d <- d |>
+    left_join(confirmed_df |> select(player_id, confirmed_starter), by = "player_id") |>
+    mutate(
+      confirmed_starter = case_when(
+        !is.na(confirmed_starter)        ~ confirmed_starter,   # in starters file = TRUE
+        team_name %in% teams_confirmed   ~ FALSE,               # team known, not listed = bench
+        TRUE                             ~ NA                   # lineup not yet released
+      )
+    )
+
+  bench_mult <- ifelse(!is.na(d$confirmed_starter) & !d$confirmed_starter, 0.0, 1.0)
+
+  n_start  <- sum(!is.na(d$confirmed_starter) &  d$confirmed_starter)
+  n_bench  <- sum(!is.na(d$confirmed_starter) & !d$confirmed_starter)
+  n_unkn   <- sum(is.na(d$confirmed_starter))
+  message("Lineup data loaded: ", n_start, " confirmed starters | ",
+          n_bench, " benched | ", n_unkn, " unknown (", length(teams_confirmed),
+          " teams confirmed)")
+} else {
+  d <- d |> mutate(confirmed_starter = NA_logical_)
+  message("No confirmed starters file — run 00c_fetch_lineups.R to enable bench filtering.")
+}
+
 # ---- 2. ILP helpers ----
 
 # Core solver: returns raw selection/captain index vectors.
@@ -84,12 +122,12 @@ solve_lineup <- function(obj_scores, captain_scores, label) {
 }
 
 # ---- 3. Run both optimizations ----
-pts       <- d$pred_pts_mean
-composite <- ALPHA * d$pred_pts_mean + (1 - ALPHA) * d$hsht_score
+pts       <- d$pred_pts_mean * bench_mult
+composite <- (ALPHA * d$pred_pts_mean + (1 - ALPHA) * d$hsht_score) * bench_mult
 
 # Captain score penalises popular players: even if pred_pts is high, captaining
 # a player the whole field will also captain offers no relative advantage.
-captain_pts <- pmax(d$pred_pts_mean * (1 - CAPTAIN_ALPHA * d$pred_pick_rate / 100), 0)
+captain_pts <- pmax(d$pred_pts_mean * (1 - CAPTAIN_ALPHA * d$pred_pick_rate / 100), 0) * bench_mult
 
 message("\nSolving baseline lineup (objective: pred_pts_mean)...")
 baseline <- solve_lineup(pts, captain_pts, "baseline")
@@ -132,6 +170,9 @@ if (file.exists(sim_pr_path) && file.exists(sim_pts_path)) {
     # Neutral fallback for any player not in a model's newdata
     pts_k[is.na(pts_k)] <- 0
     pr_k[is.na(pr_k)]   <- 0.10
+
+    # Apply confirmed bench penalty to each draw
+    pts_k   <- pts_k * bench_mult
 
     p_ht_k  <- as.numeric(pr_k <= 0.03)
     hsht_k  <- pts_k * p_ht_k * 1.5
