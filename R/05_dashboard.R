@@ -461,6 +461,8 @@ server <- function(input, output, session) {
       out <- out |> mutate(pred_pr_lo80 = NA_real_, pred_pr_hi80 = NA_real_)
     }
 
+    has_sim <- "inclusion_prob" %in% names(out)
+
     out |>
       mutate(
         Name       = paste(first_name, last_name),
@@ -472,12 +474,15 @@ server <- function(input, output, session) {
         `pr hi80`  = round(pred_pr_hi80, 1),
         `P(HT)`    = round(p_hot_take, 3),
         `HSHT`     = round(hsht_score, 1),
-        `mkt edge` = round(market_edge, 2)
+        `mkt edge` = round(market_edge, 2),
+        `inc%`     = if (has_sim) round(coalesce(inclusion_prob, 0) * 100, 1) else NA_real_,
+        `capt%`    = if (has_sim) round(coalesce(captain_prob,   0) * 100, 1) else NA_real_
       ) |>
       arrange(desc(`E[pts]`)) |>
       select(Pos = position, Name, Club = team_name,
              `E[pts]`, lo80, hi80, `pick%`, `pr lo80`, `pr hi80`,
-             `P(HT)`, HSHT, `mkt edge`)
+             `P(HT)`, HSHT, `mkt edge`,
+             any_of(c("inc%", "capt%")))
   })
 
   output$shortlist_table <- renderDT({

@@ -177,3 +177,4 @@ captain_value   = HSHT_score × 1.5
 
 - When creating github issues, please always add necessary context and your initial thoughts on solutions as well as a level of effort estimate (i.e., how much time do we expect this will take) and a priority estimate (High/Medium/Low/... with an explanation on why that priority estimate was chosen)
 - **Do not execute R scripts directly.** Write the code, then ask the user to run it in RStudio. This is faster, avoids shell/encoding issues on Windows, and lets the user see output and errors in their familiar environment.
+- **Do not close GitHub issues until the user has tested the fix and confirmed it works.** Write the resolution comment and close only after the user verifies the code runs correctly and produces the expected output.

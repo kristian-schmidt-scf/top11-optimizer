@@ -151,6 +151,14 @@ message("\nPlayers with MD", NEXT_MD, " fixture: ", nrow(last_obs))
 epred <- posterior_epred(fit,  newdata = last_obs, allow_new_levels = TRUE)
 ppred <- posterior_predict(fit, newdata = last_obs, allow_new_levels = TRUE)
 
+# Save draw matrix for simulation optimizer (04_optimizer.R).
+# epred is [n_draws × n_players]; columns aligned to last_obs row order.
+saveRDS(
+  list(player_ids = last_obs$player_id, draws = epred),
+  here("data", "processed", paste0("epred_pts_MD", NEXT_MD, ".rds"))
+)
+message("Points draw matrix saved: ", nrow(epred), " draws × ", ncol(epred), " players")
+
 predictions <- last_obs |>
   mutate(
     matchday_id   = NEXT_MD,

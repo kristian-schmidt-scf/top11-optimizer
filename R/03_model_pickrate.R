@@ -148,6 +148,14 @@ out_path <- here("data", "processed", paste0("pred_pick_rate_MD", NEXT_MD, ".rds
 saveRDS(predictions, out_path)
 message("\nPredictions saved: ", nrow(predictions), " players → ", out_path)
 
+# Save draw matrix for simulation optimizer (04_optimizer.R).
+# pdraws is [n_draws × n_players]; columns aligned to last_obs row order.
+saveRDS(
+  list(player_ids = last_obs$player_id, draws = pdraws),
+  here("data", "processed", paste0("epred_pr_MD", NEXT_MD, ".rds"))
+)
+message("PR draw matrix saved: ", nrow(pdraws), " draws × ", ncol(pdraws), " players")
+
 # ---- 5. Preview ----
 cat("\n=== CONFIDENT HOT-TAKES (p_hot_take >= 0.5, sorted by pts_wt5) ===\n")
 predictions |>
