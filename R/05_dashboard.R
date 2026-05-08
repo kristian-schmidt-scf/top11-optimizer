@@ -36,6 +36,12 @@ load_regret <- function() {
   readRDS(path)
 }
 
+load_starters <- function(md) {
+  path <- here("data", "processed", paste0("confirmed_starters_MD", md, ".rds"))
+  if (!file.exists(path)) return(NULL)
+  readRDS(path)
+}
+
 load_calib_data <- function() {
   feat_path <- here("data", "processed", "features.rds")
   if (!file.exists(feat_path)) return(NULL)
@@ -248,6 +254,7 @@ ui <- page_navbar(
         sliderInput("min_pht",  "Min P(HT) %", min = 0, max = 100, value = 0, step = 5),
         width = "220px"
       ),
+      uiOutput("surprise_starter_alert"),
       card(
         card_header("All players — predicted for selected matchday"),
         DTOutput("shortlist_table")
@@ -352,9 +359,10 @@ ui <- page_navbar(
 server <- function(input, output, session) {
 
   # Reactive data loaders
-  r_hsht   <- reactive({ load_hsht(input$md) })
-  r_lineup <- reactive({ load_lineup(input$md) })
-  r_pr     <- reactive({ load_pr(input$md) })
+  r_hsht     <- reactive({ load_hsht(input$md) })
+  r_lineup   <- reactive({ load_lineup(input$md) })
+  r_pr       <- reactive({ load_pr(input$md) })
+  r_starters <- reactive({ load_starters(input$md) })
 
   # Populate player selector from HSHT data
   observe({
@@ -439,6 +447,36 @@ server <- function(input, output, session) {
   output$table_hsht <- renderTable({ lineup_table(lineup_subset("hsht")) },
                                     striped = TRUE, hover = TRUE, align = "l")
 
+  # ---- Surprise starter alert ----
+  output$surprise_starter_alert <- renderUI({
+    starters <- r_starters()
+    if (is.null(starters)) return(NULL)
+
+    d <- r_hsht()
+    if (is.null(d)) return(NULL)
+
+    surprises <- d |>
+      filter(player_id %in% starters$player_id, p_hot_take >= 0.3) |>
+      mutate(Name = paste(first_name, last_name),
+             pht  = paste0(round(p_hot_take * 100, 0), "% P(HT)"),
+             pts  = paste0(round(pred_pts_mean, 1), " E[pts]")) |>
+      arrange(desc(p_hot_take))
+
+    if (nrow(surprises) == 0) return(NULL)
+
+    player_lines <- paste0(surprises$Name, " (", surprises$pht, ", ", surprises$pts, ")",
+                           collapse = " | ")
+
+    div(
+      class = "alert alert-success mb-3",
+      style = "border-left: 4px solid #4CAF50;",
+      tags$strong(icon("bolt"), " ",
+                  nrow(surprises), " surprise starter(s) with P(HT) ≥ 30%:"),
+      tags$br(),
+      tags$small(player_lines)
+    )
+  })
+
   # ---- Shortlist table ----
   shortlist_data <- reactive({
     d  <- r_hsht()
@@ -461,6 +499,27 @@ server <- function(input, output, session) {
       out <- out |> mutate(pred_pr_lo80 = NA_real_, pred_pr_hi80 = NA_real_)
     }
 
+    # Join confirmed starters if available
+    starters <- r_starters()
+    if (!is.null(starters)) {
+      teams_confirmed <- d |>
+        filter(player_id %in% starters$player_id) |>
+        distinct(team_name) |>
+        pull(team_name)
+
+      out <- out |>
+        left_join(starters |> select(player_id, confirmed_starter), by = "player_id") |>
+        mutate(
+          confirmed_starter = case_when(
+            !is.na(confirmed_starter)      ~ confirmed_starter,
+            team_name %in% teams_confirmed ~ FALSE,
+            TRUE                           ~ NA
+          )
+        )
+    } else {
+      out <- out |> mutate(confirmed_starter = NA)
+    }
+
     has_sim <- "inclusion_prob" %in% names(out)
 
     out |>
@@ -476,10 +535,15 @@ server <- function(input, output, session) {
         `HSHT`     = round(hsht_score, 1),
         `mkt edge` = round(market_edge, 2),
         `inc%`     = if (has_sim) round(coalesce(inclusion_prob, 0) * 100, 1) else NA_real_,
-        `capt%`    = if (has_sim) round(coalesce(captain_prob,   0) * 100, 1) else NA_real_
+        `capt%`    = if (has_sim) round(coalesce(captain_prob,   0) * 100, 1) else NA_real_,
+        Starter    = case_when(
+          isTRUE(confirmed_starter)  ~ "✓",
+          isFALSE(confirmed_starter) ~ "—",
+          TRUE                       ~ "?"
+        )
       ) |>
       arrange(desc(`E[pts]`)) |>
-      select(Pos = position, Name, Club = team_name,
+      select(Pos = position, Name, Club = team_name, Starter,
              `E[pts]`, lo80, hi80, `pick%`, `pr lo80`, `pr hi80`,
              `P(HT)`, HSHT, `mkt edge`,
              any_of(c("inc%", "capt%")))
@@ -497,7 +561,7 @@ server <- function(input, output, session) {
         dom        = "Bfrtip",
         buttons    = c("csv", "excel"),
         pageLength = 30,
-        order      = list(list(3, "desc"))
+        order      = list(list(4, "desc"))
       ),
       filter = "top"
     ) |>
@@ -518,6 +582,12 @@ server <- function(input, output, session) {
         backgroundSize  = "100% 90%",
         backgroundRepeat = "no-repeat",
         backgroundPosition = "center"
+      ) |>
+      formatStyle(
+        "Starter",
+        textAlign       = "center",
+        color = styleEqual(c("✓", "—", "?"), c("#4CAF50", "#888888", "#FFD700")),
+        fontWeight = styleEqual("✓", "bold")
       )
   })
 
