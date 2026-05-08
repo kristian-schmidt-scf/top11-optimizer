@@ -87,7 +87,8 @@ model_data <- model_data |>
 priors <- c(
   prior(normal(2, 1),   class = Intercept),          # log-scale: exp(2) ≈ 7 pts
   prior(normal(0, 1),   class = b),
-  prior(exponential(1), class = sigma),
+  prior(normal(0, 1),   class = Intercept, dpar = sigma),  # log-scale baseline sigma
+  prior(normal(0, 0.5), class = b,         dpar = sigma),  # position effects on sigma
   prior(exponential(0.5), class = sd),
   prior(normal(0, 2),   class = Intercept, dpar = hu),
   prior(normal(0, 1),   class = b,         dpar = hu)
@@ -96,7 +97,8 @@ priors <- c(
 fit <- brm(
   bf(raw_points_pos ~ pts_wt5_lag1 + min_roll5_lag1 + opp_xga_roll5 + position +
                       (1 | player_id),
-     hu              ~ min_roll5_lag1 + (1 | player_id)),
+     hu              ~ min_roll5_lag1 + (1 | player_id),
+     sigma           ~ position),
   data       = model_data,
   family     = hurdle_lognormal(),
   prior      = priors,
