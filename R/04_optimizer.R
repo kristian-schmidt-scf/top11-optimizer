@@ -50,6 +50,7 @@ if (file.exists(starters_path)) {
     pull(team_name)
 
   d <- d |>
+    select(-any_of("confirmed_starter")) |>
     left_join(confirmed_df |> select(player_id, confirmed_starter), by = "player_id") |>
     mutate(
       confirmed_starter = case_when(

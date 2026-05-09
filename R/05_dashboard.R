@@ -591,26 +591,33 @@ server <- function(input, output, session) {
       out <- out |> mutate(pred_pr_lo80 = NA_real_, pred_pr_hi80 = NA_real_)
     }
 
-    # Join confirmed starters if available
-    starters <- r_starters()
-    if (!is.null(starters)) {
-      teams_confirmed <- d |>
-        filter(player_id %in% starters$player_id) |>
-        distinct(team_name) |>
-        pull(team_name)
+    # confirmed_starter: the optimizer bakes this into hsht_MD{N}.rds when it runs with
+    # a starters file (TRUE = starter, FALSE = benched, NA = lineup not yet released).
+    # Use that value directly when it has non-NA entries. Fall back to joining from the
+    # starters file only if the column is absent or still all-NA (optimizer ran before
+    # 00c_fetch_lineups.R was executed).
+    if (!("confirmed_starter" %in% names(out))) {
+      out <- out |> mutate(confirmed_starter = NA_logical_)
+    }
 
-      out <- out |>
-        select(-any_of("confirmed_starter")) |>
-        left_join(starters |> select(player_id, confirmed_starter), by = "player_id") |>
-        mutate(
-          confirmed_starter = case_when(
-            !is.na(confirmed_starter)      ~ confirmed_starter,
-            team_name %in% teams_confirmed ~ FALSE,
-            TRUE                           ~ NA
+    if (!any(!is.na(out$confirmed_starter))) {
+      starters <- r_starters()
+      if (!is.null(starters)) {
+        teams_confirmed <- d |>
+          filter(player_id %in% starters$player_id) |>
+          distinct(team_name) |>
+          pull(team_name)
+        out <- out |>
+          select(-confirmed_starter) |>
+          left_join(starters |> select(player_id, confirmed_starter), by = "player_id") |>
+          mutate(
+            confirmed_starter = case_when(
+              !is.na(confirmed_starter)      ~ confirmed_starter,
+              team_name %in% teams_confirmed ~ FALSE,
+              TRUE                           ~ NA
+            )
           )
-        )
-    } else {
-      out <- out |> mutate(confirmed_starter = NA)
+      }
     }
 
     has_sim <- "inclusion_prob" %in% names(out)
@@ -633,9 +640,9 @@ server <- function(input, output, session) {
         `inc%`     = if (has_sim) round(coalesce(inclusion_prob, 0) * 100, 1) else NA_real_,
         `capt%`    = if (has_sim) round(coalesce(captain_prob,   0) * 100, 1) else NA_real_,
         Starter    = case_when(
-          isTRUE(confirmed_starter)  ~ "✓",
-          isFALSE(confirmed_starter) ~ "—",
-          TRUE                       ~ "?"
+          confirmed_starter %in% TRUE  ~ "✓",
+          confirmed_starter %in% FALSE ~ "—",
+          TRUE                         ~ "?"
         )
       ) |>
       arrange(desc(`E[pts]`)) |>
