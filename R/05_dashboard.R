@@ -640,9 +640,9 @@ server <- function(input, output, session) {
         `inc%`     = if (has_sim) round(coalesce(inclusion_prob, 0) * 100, 1) else NA_real_,
         `capt%`    = if (has_sim) round(coalesce(captain_prob,   0) * 100, 1) else NA_real_,
         Starter    = case_when(
-          isTRUE(confirmed_starter)  ~ "✓",
-          isFALSE(confirmed_starter) ~ "—",
-          TRUE                       ~ "?"
+          confirmed_starter %in% TRUE  ~ "✓",
+          confirmed_starter %in% FALSE ~ "—",
+          TRUE                         ~ "?"
         )
       ) |>
       arrange(desc(`E[pts]`)) |>
