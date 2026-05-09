@@ -91,13 +91,13 @@ for (eid in event_ids) {
     message("  Could not fetch summary for event ", eid, ": ", conditionMessage(e))
     NULL
   })
-
+  
   if (is.null(summary) || is.null(summary$rosters) || length(summary$rosters) == 0) next
-
+  
   for (roster in summary$rosters) {
     team_name_espn <- null_to_na(roster$team$displayName)
     if (length(roster$roster) == 0) next
-
+    
     for (entry in roster$roster) {
       lineup_rows <- c(lineup_rows, list(tibble(
         event_id    = eid,
@@ -198,10 +198,10 @@ api_keys <- bind_rows(
   player_pool |> mutate(name_key = norm(last_name)),
   player_pool |> mutate(name_key = norm(paste(first_name, last_name))),
   player_pool |> mutate(name_key = paste0(str_to_lower(str_sub(first_name, 1, 1)),
-                                           ".", norm(last_name))),
+                                          ".", norm(last_name))),
   player_pool |> mutate(name_key = norm(word(last_name, -1))),
   player_pool |> mutate(name_key = paste0(norm(last_name), " ",
-                                           str_to_lower(str_sub(first_name, 1, 1)), ".")),
+                                          str_to_lower(str_sub(first_name, 1, 1)), ".")),
   # Full name with prefix stripped — "nico schlotterbeck" matches Nico not Keven
   player_pool |> mutate(name_key = norm(paste(first_name, strip_prefix(last_name))))
 ) |>
@@ -232,6 +232,17 @@ first_token_matches <- espn_keys |>
 exact_matches <- bind_rows(exact_matches, first_token_matches) |>
   distinct(espn_name, api_team, player_id)
 
+# Step A3: last-word match — handles multi-word ESPN names like "Eric Anders Smith"
+# where the last token "smith" matches last_name key "smith"
+last_word_matches <- espn_keys |>
+  anti_join(exact_matches, by = c("espn_name", "api_team")) |>
+  mutate(name_last = word(name_norm, -1)) |>
+  inner_join(api_keys, by = c("name_last" = "name_key", "api_team" = "team_name")) |>
+  distinct(espn_name, api_team, player_id)
+
+exact_matches <- bind_rows(exact_matches, last_word_matches) |>
+  distinct(espn_name, api_team, player_id)
+
 message("\nExact name matches: ", nrow(exact_matches), "/", nrow(starters_raw))
 
 # Step B: Jaro-Winkler fuzzy fallback for unmatched rows
@@ -247,26 +258,27 @@ if (nrow(unmatched_espn) > 0) {
     api_last <- player_pool |>
       mutate(name_key = norm(last_name)) |>
       select(player_id, team_name, name_key)
-
+    
     fuzzy_candidates <- unmatched_espn |>
       select(espn_name, api_team, name_norm) |>
+      mutate(name_last = word(name_norm, -1)) |>
       inner_join(api_last, by = c("api_team" = "team_name"),
                  relationship = "many-to-many")
 
     fuzzy_hits <- fuzzy_candidates |>
-      mutate(dist = stringdist::stringdist(name_norm, name_key, method = "jw")) |>
+      mutate(dist = stringdist::stringdist(name_last, name_key, method = "jw")) |>
       group_by(api_team, name_norm) |>
       slice_min(dist, n = 1, with_ties = FALSE) |>
       ungroup() |>
-      filter(dist < 0.18, nchar(name_norm) >= 3)
-
+      filter(dist < 0.18, nchar(name_last) >= 3)
+    
     if (nrow(fuzzy_hits) > 0) {
       message("Fuzzy matches (", nrow(fuzzy_hits), " additional):")
       fuzzy_hits |>
         select(api_team, espn_name, name_key, dist) |>
         arrange(dist) |>
         print(n = 40)
-
+      
       fuzzy_matches <- fuzzy_hits |>
         distinct(espn_name, api_team, player_id)
     }
