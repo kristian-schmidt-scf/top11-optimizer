@@ -5,6 +5,8 @@ library(ggplot2)
 library(DT)
 library(here)
 
+has_ggrepel <- requireNamespace("ggrepel", quietly = TRUE)
+
 # ---- Helpers ----
 
 available_mds <- function() {
@@ -158,11 +160,20 @@ draw_pitch <- function(lineup_df) {
     geom_point(aes(x = x, y = y, size = p_hot_take),
                shape = 21, fill = "white", color = "#388E3C", stroke = 1.2,
                alpha = 0.5) +
-    # Player labels
-    geom_label(aes(x = x, y = y, label = label,
-                   fill = fill_col, color = text_col),
-               size = 3, label.padding = unit(0.25, "lines"),
-               label.r = unit(0.15, "lines"), fontface = "bold") +
+    # Player labels — use ggrepel to avoid overlap if available
+    (if (has_ggrepel)
+      ggrepel::geom_label_repel(aes(x = x, y = y, label = label,
+                                    fill = fill_col, color = text_col),
+                                size = 3, label.padding = unit(0.25, "lines"),
+                                label.r = unit(0.15, "lines"), fontface = "bold",
+                                max.overlaps = Inf, seed = 42,
+                                min.segment.length = 0.2, box.padding = 0.3)
+    else
+      geom_label(aes(x = x, y = y, label = label,
+                     fill = fill_col, color = text_col),
+                 size = 3, label.padding = unit(0.25, "lines"),
+                 label.r = unit(0.15, "lines"), fontface = "bold")
+    ) +
     # P(HT) badge underneath hot-take players
     geom_text(aes(x = x, y = y - 0.06, label = ht_label),
               size = 2.5, color = "#A5D6A7", fontface = "italic") +
@@ -171,7 +182,8 @@ draw_pitch <- function(lineup_df) {
     scale_size_continuous(range = c(0, 12), limits = c(0, 1), guide = "none") +
     coord_cartesian(xlim = c(-0.02, 1.02), ylim = c(-0.05, 1.05)) +
     theme_void() +
-    theme(plot.background = element_rect(fill = "#1B5E20", color = NA))
+    theme(plot.background = element_rect(fill = "#1B5E20", color = NA),
+          plot.margin     = margin(0, 0, 0, 0))
 }
 
 # ---- UI ----
@@ -213,7 +225,8 @@ ui <- page_navbar(
           card_header("Baseline Lineup"),
           div(style = "height:420px; position:relative;",
               plotOutput("pitch_base", height = "420px")),
-          tableOutput("table_base"),
+          div(style = "max-height:280px; overflow-y:auto;",
+              tableOutput("table_base")),
           full_screen = TRUE
         )
       ),
@@ -234,7 +247,8 @@ ui <- page_navbar(
           card_header("HSHT Lineup"),
           div(style = "height:420px; position:relative;",
               plotOutput("pitch_hsht", height = "420px")),
-          tableOutput("table_hsht"),
+          div(style = "max-height:280px; overflow-y:auto;",
+              tableOutput("table_hsht")),
           full_screen = TRUE
         )
       )
@@ -529,8 +543,11 @@ server <- function(input, output, session) {
         `lo80`     = round(pred_pts_lo80, 1),
         `hi80`     = round(pred_pts_hi80, 1),
         `pick%`    = round(pred_pick_rate, 1),
-        `pr lo80`  = round(pred_pr_lo80, 1),
-        `pr hi80`  = round(pred_pr_hi80, 1),
+        `pick CI`  = if_else(
+          !is.na(pred_pr_lo80),
+          paste0("[", round(pred_pr_lo80, 1), "–", round(pred_pr_hi80, 1), "]"),
+          NA_character_
+        ),
         `P(HT)`    = round(p_hot_take, 3),
         `HSHT`     = round(hsht_score, 1),
         `mkt edge` = round(market_edge, 2),
@@ -544,16 +561,19 @@ server <- function(input, output, session) {
       ) |>
       arrange(desc(`E[pts]`)) |>
       select(Pos = position, Name, Club = team_name, Starter,
-             `E[pts]`, lo80, hi80, `pick%`, `pr lo80`, `pr hi80`,
+             `E[pts]`, lo80, hi80, `pick%`, `pick CI`,
              `P(HT)`, HSHT, `mkt edge`,
              any_of(c("inc%", "capt%")))
   })
 
   output$shortlist_table <- renderDT({
     df <- shortlist_data()
-    if (is.null(df)) return(datatable(data.frame()))
+    if (is.null(df)) return(
+      datatable(data.frame(Message = "No data for this matchday — run the model pipeline first."),
+                rownames = FALSE, options = list(dom = "t"))
+    )
 
-    datatable(
+    suppressWarnings(datatable(
       df,
       rownames   = FALSE,
       extensions = "Buttons",
@@ -561,10 +581,15 @@ server <- function(input, output, session) {
         dom        = "Bfrtip",
         buttons    = c("csv", "excel"),
         pageLength = 30,
-        order      = list(list(4, "desc"))
+        order      = list(list(4, "desc")),
+        columnDefs = list(
+          list(width = "55px",  targets = c(0, 3)),        # Pos, Starter
+          list(width = "70px",  targets = c(7, 8, 9, 10)), # pick%, pick CI, P(HT), HSHT
+          list(width = "80px",  targets = c(4, 5, 6))      # E[pts], lo80, hi80
+        )
       ),
       filter = "top"
-    ) |>
+    )) |>
       formatStyle(
         "P(HT)",
         backgroundColor = styleInterval(
@@ -831,7 +856,9 @@ server <- function(input, output, session) {
       scale_color_manual(values = c(`FALSE` = "#90CAF9", `TRUE` = "#4CAF50"),
                          labels = c("P(HT)<50%", "Hot-take"), name = NULL) +
       scale_alpha_continuous(range = c(0.3, 1), guide = "none") +
-      labs(x = "Last observed pick rate (%)", y = "Predicted pick rate (%)") +
+      coord_cartesian(xlim = c(0, 20), ylim = c(0, 20)) +
+      labs(x = "Last observed pick rate (%)", y = "Predicted pick rate (%)",
+           caption = "Clipped to ≤20% — outliers excluded for readability") +
       theme_minimal(base_size = 13) +
       theme(legend.position = "top")
   })
@@ -884,6 +911,11 @@ server <- function(input, output, session) {
                   color = "#90CAF9", linewidth = 1) +
         geom_point(data = hist_df, aes(x = matchday_id, y = pick_rate),
                    color = "#90CAF9", size = 2)
+    } else {
+      p <- p +
+        annotate("text", x = -Inf, y = Inf,
+                 label = "No history — run 02_features.R to populate features.rds",
+                 color = "grey60", size = 3.5, hjust = -0.05, vjust = 1.5)
     }
 
     # Prediction point with 80% CI
