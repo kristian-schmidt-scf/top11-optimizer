@@ -600,6 +600,7 @@ server <- function(input, output, session) {
         pull(team_name)
 
       out <- out |>
+        select(-any_of("confirmed_starter")) |>
         left_join(starters |> select(player_id, confirmed_starter), by = "player_id") |>
         mutate(
           confirmed_starter = case_when(
