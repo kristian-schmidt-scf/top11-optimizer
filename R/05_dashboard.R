@@ -192,8 +192,27 @@ mds <- sort(available_mds(), decreasing = TRUE)
 md_choices <- setNames(mds, paste("Spieltag", mds))
 
 ui <- page_navbar(
-  title = "Top 11 Optimizer",
+  title = tagList(
+    "Top 11 Optimizer",
+    tags$small(class = "ms-2 opacity-75 fs-6 fw-normal",
+               textOutput("nav_md_label", inline = TRUE))
+  ),
   theme = bs_theme(bootswatch = "darkly", base_font = font_google("Inter")),
+
+  # CSS: smaller value-box text + loading progress bar
+  header = tags$head(tags$style(HTML("
+    .value-box-value { font-size: 1.1rem !important; line-height: 1.3; }
+    body.shiny-busy::after {
+      content: '';
+      display: block;
+      position: fixed;
+      top: 0; left: 0; right: 0; height: 3px;
+      background: linear-gradient(90deg, #FFD700, #4CAF50);
+      animation: loading-pulse 0.9s ease-in-out infinite alternate;
+      z-index: 10000;
+    }
+    @keyframes loading-pulse { from { opacity: 0.3; } to { opacity: 1; } }
+  "))),
 
   # Global matchday selector in navbar
   nav_spacer(),
@@ -294,9 +313,11 @@ ui <- page_navbar(
     card(
       card_header("Player Pick Rate History"),
       layout_columns(
-        col_widths = c(3, 9),
-        selectizeInput("diag_player", "Select player", choices = NULL),
-        plotOutput("diag_player_history", height = "300px")
+        col_widths = c(2, 4, 2, 4),
+        selectizeInput("diag_player",  "Player 1", choices = NULL),
+        plotOutput("diag_player_history",  height = "280px"),
+        selectizeInput("diag_player2", "Player 2 (compare)", choices = NULL),
+        plotOutput("diag_player_history2", height = "280px")
       )
     )
   ),
@@ -368,6 +389,59 @@ ui <- page_navbar(
   )
 )
 
+# ---- Player history helper ----
+
+player_history_plot <- function(player_id_str, pr) {
+  if (is.null(pr) || is.null(player_id_str) || player_id_str == "")
+    return(ggplot() + theme_void())
+
+  sel_id <- suppressWarnings(as.integer(player_id_str))
+  if (is.na(sel_id)) return(ggplot() + theme_void())
+
+  sel <- pr |> filter(player_id == sel_id)
+  if (nrow(sel) == 0)
+    return(ggplot() + theme_void() + labs(title = "Player not found"))
+
+  player_name <- paste(sel$first_name[1], sel$last_name[1])
+
+  feat_path <- here("data", "processed", "features.rds")
+  hist_df   <- NULL
+  if (file.exists(feat_path)) {
+    hist_df <- readRDS(feat_path) |>
+      filter(player_id == sel_id, !is.na(pick_rate)) |>
+      select(matchday_id, pick_rate)
+  }
+
+  p <- ggplot() +
+    geom_hline(yintercept = 3, linetype = "dotted", color = "#4CAF50", linewidth = 0.7) +
+    labs(title = paste("Pick rate —", player_name), x = "Spieltag", y = "Pick rate (%)") +
+    theme_minimal(base_size = 12)
+
+  if (!is.null(hist_df) && nrow(hist_df) > 0) {
+    p <- p +
+      geom_line(data  = hist_df, aes(x = matchday_id, y = pick_rate),
+                color = "#90CAF9", linewidth = 1) +
+      geom_point(data = hist_df, aes(x = matchday_id, y = pick_rate),
+                 color = "#90CAF9", size = 2)
+  } else {
+    p <- p +
+      annotate("text", x = -Inf, y = Inf,
+               label = "No history — run 02_features.R to populate features.rds",
+               color = "grey60", size = 3.5, hjust = -0.05, vjust = 1.5)
+  }
+
+  pred_md <- sel$matchday_id[1]
+  p +
+    geom_errorbar(data = sel,
+                  aes(x = pred_md, ymin = pred_pr_lo80, ymax = pred_pr_hi80),
+                  color = "#FFD700", width = 0.5, linewidth = 1) +
+    geom_point(data = sel, aes(x = pred_md, y = pred_pick_rate),
+               color = "#FFD700", size = 3, shape = 18) +
+    annotate("text", x = pred_md, y = sel$pred_pick_rate[1] + 0.5,
+             label = paste0("pred: ", round(sel$pred_pick_rate[1], 1), "%"),
+             color = "#FFD700", size = 3.5, hjust = 0.5)
+}
+
 # ---- Server ----
 
 server <- function(input, output, session) {
@@ -378,13 +452,17 @@ server <- function(input, output, session) {
   r_pr       <- reactive({ load_pr(input$md) })
   r_starters <- reactive({ load_starters(input$md) })
 
-  # Populate player selector from HSHT data
+  # Dynamic matchday label in navbar title
+  output$nav_md_label <- renderText({ paste0("MD ", input$md) })
+
+  # Populate player selectors from HSHT data
   observe({
     d <- r_hsht()
     if (is.null(d)) return()
     choices <- setNames(d$player_id,
                         paste(d$first_name, d$last_name, "-", d$team_name))
-    updateSelectizeInput(session, "diag_player", choices = choices,
+    updateSelectizeInput(session, "diag_player",  choices = choices, server = TRUE)
+    updateSelectizeInput(session, "diag_player2", choices = c("(none)" = "", choices),
                          server = TRUE)
   })
 
@@ -881,58 +959,14 @@ server <- function(input, output, session) {
 
   output$diag_player_history <- renderPlot({
     req(input$diag_player)
-    pr <- r_pr()
-    if (is.null(pr)) return(ggplot() + theme_void())
+    player_history_plot(input$diag_player, r_pr())
+  }, height = 280)
 
-    sel_id <- as.integer(input$diag_player)
-    sel    <- pr |> filter(player_id == sel_id)
-    if (nrow(sel) == 0) return(ggplot() + theme_void() + labs(title = "Player not found"))
-
-    player_name <- paste(sel$first_name[1], sel$last_name[1])
-
-    # Historical pick rates from features if available
-    feat_path <- here("data", "processed", "features.rds")
-    hist_df   <- NULL
-    if (file.exists(feat_path)) {
-      hist_df <- readRDS(feat_path) |>
-        filter(player_id == sel_id, !is.na(pick_rate)) |>
-        select(matchday_id, pick_rate)
-    }
-
-    p <- ggplot() +
-      geom_hline(yintercept = 3, linetype = "dotted", color = "#4CAF50", linewidth = 0.7) +
-      labs(title  = paste("Pick rate history —", player_name),
-           x = "Spieltag", y = "Pick rate (%)") +
-      theme_minimal(base_size = 13)
-
-    if (!is.null(hist_df) && nrow(hist_df) > 0) {
-      p <- p +
-        geom_line(data = hist_df, aes(x = matchday_id, y = pick_rate),
-                  color = "#90CAF9", linewidth = 1) +
-        geom_point(data = hist_df, aes(x = matchday_id, y = pick_rate),
-                   color = "#90CAF9", size = 2)
-    } else {
-      p <- p +
-        annotate("text", x = -Inf, y = Inf,
-                 label = "No history — run 02_features.R to populate features.rds",
-                 color = "grey60", size = 3.5, hjust = -0.05, vjust = 1.5)
-    }
-
-    # Prediction point with 80% CI
-    pred_md <- sel$matchday_id[1]
-    p <- p +
-      geom_errorbar(data = sel,
-                    aes(x = pred_md,
-                        ymin = pred_pr_lo80, ymax = pred_pr_hi80),
-                    color = "#FFD700", width = 0.5, linewidth = 1) +
-      geom_point(data = sel, aes(x = pred_md, y = pred_pick_rate),
-                 color = "#FFD700", size = 3, shape = 18) +
-      annotate("text", x = pred_md, y = sel$pred_pick_rate[1] + 0.5,
-               label = paste0("pred: ", round(sel$pred_pick_rate[1], 1), "%"),
-               color = "#FFD700", size = 3.5, hjust = 0.5)
-
-    p
-  })
+  output$diag_player_history2 <- renderPlot({
+    req(input$diag_player2)
+    if (input$diag_player2 == "") return(ggplot() + theme_void())
+    player_history_plot(input$diag_player2, r_pr())
+  }, height = 280)
 }
 
 shinyApp(ui = ui, server = server)
