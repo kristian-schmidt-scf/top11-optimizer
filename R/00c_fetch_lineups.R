@@ -1,15 +1,27 @@
 library(dplyr)
 library(stringr)
+library(purrr)
 library(here)
-library(worldfootballR)
+library(jsonlite)
+library(curl)
 
 # ---- Config ----
-NEXT_MD    <- 108L
-MD_OFFSET  <- 75L          # matchday_id = BL_Spieltag + MD_OFFSET
-BL_SPIELTAG <- NEXT_MD - MD_OFFSET   # 108 - 75 = 33
+NEXT_MD     <- 108L
+ESPN_LEAGUE <- "ger.1"          # ESPN slug for Bundesliga
+ESPN_BASE   <- "https://site.api.espn.com/apis/site/v2/sports/soccer"
+DAYS_AHEAD  <- 10L              # scan this many days forward for fixtures
+
+# ---- Helper: fetch + parse ESPN JSON ----
+espn_get <- function(url) {
+  resp <- curl::curl_fetch_memory(url)
+  if (resp$status_code != 200L)
+    stop("ESPN API status ", resp$status_code, " for: ", url)
+  jsonlite::fromJSON(rawToChar(resp$content), simplifyVector = FALSE)
+}
+
+null_to_na <- function(x, default = NA_character_) if (is.null(x)) default else x
 
 # ---- 1. Load our player pool ----
-# Use all known player-matchday rows to build the largest possible name key table.
 players_long <- readRDS(here("data", "processed", "all_players.rds"))
 
 player_pool <- players_long |>
@@ -18,146 +30,149 @@ player_pool <- players_long |>
 
 message("Player pool: ", nrow(player_pool), " unique players")
 
-# ---- 2. Fetch FotMob match IDs for the upcoming matchday ----
-message("\nFetching Bundesliga match schedule from FotMob (league_id = 54)...")
-bl_matches <- tryCatch(
-  fotmob_get_league_matches(league_id = 54L),
-  error = function(e) {
-    stop("fotmob_get_league_matches() failed: ", conditionMessage(e),
-         "\nCheck that worldfootballR is up to date: install.packages('worldfootballR')")
+# ---- 2. Fetch upcoming Bundesliga fixtures from ESPN scoreboard ----
+message("\nFetching Bundesliga scoreboard from ESPN (next ", DAYS_AHEAD, " days)...")
+
+all_events <- list()
+for (d in format(seq(Sys.Date(), Sys.Date() + DAYS_AHEAD, by = "day"), "%Y%m%d")) {
+  url <- sprintf("%s/%s/scoreboard?dates=%s&limit=20", ESPN_BASE, ESPN_LEAGUE, d)
+  sb  <- tryCatch(espn_get(url), error = function(e) NULL)
+  if (!is.null(sb) && length(sb$events) > 0)
+    all_events <- c(all_events, sb$events)
+}
+
+if (length(all_events) == 0)
+  stop("No Bundesliga events found in the next ", DAYS_AHEAD, " days from ESPN. ",
+       "Check that the league slug '", ESPN_LEAGUE, "' is correct.")
+
+# Deduplicate (same event can appear on multiple date queries)
+all_events <- all_events[!duplicated(map_chr(all_events, "id"))]
+message("Found ", length(all_events), " unique events")
+
+events_df <- map_dfr(all_events, function(ev) {
+  tibble(
+    event_id   = ev$id,
+    name       = null_to_na(ev$name),
+    date       = null_to_na(ev$date),
+    match_date = as.Date(str_sub(null_to_na(ev$date), 1, 10)),
+    status     = null_to_na(ev$status$type$name),
+    completed  = isTRUE(ev$status$type$completed)
+  )
+})
+
+message("Events:")
+print(events_df |> select(event_id, name, date, status, completed))
+
+# --- Matchday filter ---
+# Only fetch games that haven't kicked off yet. Remove the !completed filter
+# temporarily if you need to test against a finished game.
+upcoming_events <- events_df |> filter(!completed)
+
+if (nrow(upcoming_events) == 0)
+  stop("No upcoming events found.")
+
+# Restrict to the nearest matchday only (min date), so we don't ping
+# game summaries for fixtures that are 7+ days away.
+nearest_date    <- min(upcoming_events$match_date, na.rm = TRUE)
+upcoming_events <- upcoming_events |> filter(match_date == nearest_date)
+message("\nNearest matchday date: ", nearest_date,
+        " — ", nrow(upcoming_events), " game(s)")
+
+event_ids <- unique(upcoming_events$event_id)
+message("Fetching lineups for event IDs: ", paste(event_ids, collapse = ", "))
+
+# ---- 3. Fetch confirmed lineups from ESPN summary endpoint ----
+# Lineups appear in the 'rosters' field ~60-75 min before kickoff.
+lineup_rows <- list()
+
+for (eid in event_ids) {
+  url     <- sprintf("%s/%s/summary?event=%s", ESPN_BASE, ESPN_LEAGUE, eid)
+  summary <- tryCatch(espn_get(url), error = function(e) {
+    message("  Could not fetch summary for event ", eid, ": ", conditionMessage(e))
+    NULL
+  })
+
+  if (is.null(summary) || is.null(summary$rosters) || length(summary$rosters) == 0) next
+
+  for (roster in summary$rosters) {
+    team_name_espn <- null_to_na(roster$team$displayName)
+    if (length(roster$roster) == 0) next
+
+    for (entry in roster$roster) {
+      lineup_rows <- c(lineup_rows, list(tibble(
+        event_id    = eid,
+        espn_team   = team_name_espn,
+        player_name = null_to_na(entry$athlete$displayName),
+        starter     = isTRUE(entry$starter)
+      )))
+    }
   }
-)
-
-message("Columns returned by fotmob_get_league_matches(): ", paste(names(bl_matches), collapse = ", "))
-message("Total rows: ", nrow(bl_matches))
-
-# Filter to upcoming matchday — FotMob uses 'round' for the matchday number.
-# Adjust the filter if your version of worldfootballR uses a different column name.
-round_col <- intersect(c("round", "round_id", "week"), names(bl_matches))[1]
-if (is.na(round_col))
-  stop("Cannot find a round/matchday column in fotmob_get_league_matches() output. ",
-       "Columns available: ", paste(names(bl_matches), collapse = ", "))
-
-message("Using '", round_col, "' to filter to Spieltag ", BL_SPIELTAG)
-
-upcoming <- bl_matches |>
-  filter(.data[[round_col]] == BL_SPIELTAG)
-
-if (nrow(upcoming) == 0) {
-  # Try numeric coercion in case round comes back as character
-  upcoming <- bl_matches |>
-    filter(as.integer(.data[[round_col]]) == BL_SPIELTAG)
 }
 
-if (nrow(upcoming) == 0)
-  stop("No FotMob matches found for Spieltag ", BL_SPIELTAG,
-       " — check the round_col filter and the fotmob_get_league_matches() output above.\n",
-       "Available rounds: ", paste(sort(unique(bl_matches[[round_col]])), collapse = ", "))
+if (length(lineup_rows) == 0)
+  stop("No lineup data returned from ESPN — lineups may not be published yet.\n",
+       "ESPN typically publishes lineups 60-75 minutes before kickoff.\n",
+       "Try again closer to kickoff.")
 
-# Grab the match ID column (may be 'id' or 'match_id')
-id_col <- intersect(c("id", "match_id"), names(upcoming))[1]
-match_ids <- unique(upcoming[[id_col]])
-message("Found ", length(match_ids), " matches for Spieltag ", BL_SPIELTAG,
-        " (match IDs: ", paste(match_ids, collapse = ", "), ")")
+lineups_raw <- bind_rows(lineup_rows)
+message("\nTotal player-game rows from ESPN: ", nrow(lineups_raw))
+message("Columns: ", paste(names(lineups_raw), collapse = ", "))
 
-# ---- 3. Fetch confirmed lineups ----
-message("\nFetching lineups from FotMob...")
-lineups_raw <- tryCatch(
-  fotmob_get_match_lineups(match_id = match_ids),
-  error = function(e) {
-    stop("fotmob_get_match_lineups() failed: ", conditionMessage(e))
-  }
-)
-
-if (is.null(lineups_raw) || nrow(lineups_raw) == 0) {
-  message("\nNo lineup data returned — lineups may not be available yet.")
-  message("FotMob typically publishes lineups 60-75 minutes before kickoff.")
-  message("Try again closer to kickoff.")
-  quit(save = "no", status = 0)
-}
-
-message("Columns returned by fotmob_get_match_lineups(): ",
-        paste(names(lineups_raw), collapse = ", "))
-message("Total rows: ", nrow(lineups_raw))
-
-# ---- 4. Extract confirmed starters ----
-# Identify the 'starting XI' flag column. worldfootballR may use 'starting_eleven'
-# or 'starter', and the player/team name columns may vary by version.
-starter_col <- intersect(c("starting_eleven", "starter", "is_starter"), names(lineups_raw))[1]
-pname_col   <- intersect(c("player_name", "name", "player_full_name"), names(lineups_raw))[1]
-tname_col   <- intersect(c("team_name", "squad"), names(lineups_raw))[1]
-
-if (is.na(starter_col))
-  stop("Cannot find a starting XI flag column. Available: ", paste(names(lineups_raw), collapse = ", "))
-if (is.na(pname_col))
-  stop("Cannot find a player name column. Available: ", paste(names(lineups_raw), collapse = ", "))
-
-message("Using starter_col='", starter_col, "' | pname_col='", pname_col,
-        "' | tname_col='", if (is.na(tname_col)) "(none)" else tname_col, "'")
-
-# Build a clean starters table
-if (is.na(tname_col)) {
-  starters_raw <- lineups_raw |>
-    filter(.data[[starter_col]] == TRUE) |>
-    transmute(
-      fotmob_name = str_squish(.data[[pname_col]]),
-      fotmob_team = NA_character_
-    )
-} else {
-  starters_raw <- lineups_raw |>
-    filter(.data[[starter_col]] == TRUE) |>
-    transmute(
-      fotmob_name = str_squish(.data[[pname_col]]),
-      fotmob_team = str_squish(.data[[tname_col]])
-    )
-}
+starters_raw <- lineups_raw |>
+  filter(starter) |>
+  transmute(
+    espn_name = str_squish(player_name),
+    espn_team = str_squish(espn_team)
+  )
 
 message("Confirmed starters scraped: ", nrow(starters_raw),
-        " (expected ~", length(match_ids) * 22, " starters for ", length(match_ids), " games)")
+        " (expected ~", length(event_ids) * 22, " for ", length(event_ids), " game(s))")
 
-# ---- 5. Team name mapping: FotMob → our API names ----
-fotmob_team_lookup <- tribble(
-  ~fotmob,                     ~api,
-  "Bayern Munich",             "FC Bayern München",
-  "Borussia Dortmund",         "Borussia Dortmund",
-  "Bayer Leverkusen",          "Bayer 04 Leverkusen",
-  "Stuttgart",                 "VfB Stuttgart",
-  "Eintracht Frankfurt",       "Eintracht Frankfurt",
-  "RB Leipzig",                "RB Leipzig",
-  "TSG Hoffenheim",            "TSG Hoffenheim",
-  "Hoffenheim",                "TSG Hoffenheim",
-  "SC Freiburg",               "Sport-Club Freiburg",
-  "Freiburg",                  "Sport-Club Freiburg",
-  "VfL Wolfsburg",             "VfL Wolfsburg",
-  "Wolfsburg",                 "VfL Wolfsburg",
-  "B. Mönchengladbach",        "Borussia Mönchengladbach",
-  "Borussia Mönchengladbach",  "Borussia Mönchengladbach",
-  "1. FC Köln",                "1. FC Köln",
-  "Köln",                      "1. FC Köln",
-  "Hamburger SV",              "Hamburger SV",
-  "HSV",                       "Hamburger SV",
-  "1. FC Heidenheim",          "1. FC Heidenheim 1846",
-  "Heidenheim",                "1. FC Heidenheim 1846",
-  "Werder Bremen",             "SV Werder Bremen",
-  "1. FSV Mainz 05",           "1. FSV Mainz 05",
-  "Mainz",                     "1. FSV Mainz 05",
-  "FC Augsburg",               "FC Augsburg",
-  "Augsburg",                  "FC Augsburg",
-  "1. FC Union Berlin",        "1. FC Union Berlin",
-  "Union Berlin",              "1. FC Union Berlin",
-  "FC St. Pauli",              "FC St. Pauli",
-  "St. Pauli",                 "FC St. Pauli"
+# ---- 4. Team name mapping: ESPN → our API names ----
+espn_team_lookup <- tribble(
+  ~espn,                         ~api,
+  "Bayern Munich",               "FC Bayern München",
+  "Borussia Dortmund",           "Borussia Dortmund",
+  "Bayer Leverkusen",            "Bayer 04 Leverkusen",
+  "VfB Stuttgart",               "VfB Stuttgart",
+  "Stuttgart",                   "VfB Stuttgart",
+  "Eintracht Frankfurt",         "Eintracht Frankfurt",
+  "RB Leipzig",                  "RB Leipzig",
+  "TSG Hoffenheim",              "TSG Hoffenheim",
+  "Hoffenheim",                  "TSG Hoffenheim",
+  "SC Freiburg",                 "Sport-Club Freiburg",
+  "Freiburg",                    "Sport-Club Freiburg",
+  "VfL Wolfsburg",               "VfL Wolfsburg",
+  "Wolfsburg",                   "VfL Wolfsburg",
+  "Borussia Monchengladbach",    "Borussia Mönchengladbach",
+  "Borussia Mönchengladbach",    "Borussia Mönchengladbach",
+  "B. Mönchengladbach",          "Borussia Mönchengladbach",
+  "1. FC Koln",                  "1. FC Köln",
+  "1. FC Köln",                  "1. FC Köln",
+  "Hamburger SV",                "Hamburger SV",
+  "HSV",                         "Hamburger SV",
+  "1. FC Heidenheim",            "1. FC Heidenheim 1846",
+  "Heidenheim",                  "1. FC Heidenheim 1846",
+  "Werder Bremen",               "SV Werder Bremen",
+  "1. FSV Mainz 05",             "1. FSV Mainz 05",
+  "Mainz",                       "1. FSV Mainz 05",
+  "FC Augsburg",                 "FC Augsburg",
+  "Augsburg",                    "FC Augsburg",
+  "1. FC Union Berlin",          "1. FC Union Berlin",
+  "Union Berlin",                "1. FC Union Berlin",
+  "FC St. Pauli",                "FC St. Pauli",
+  "St. Pauli",                   "FC St. Pauli"
 )
 
 unmapped_teams <- setdiff(
-  na.omit(unique(starters_raw$fotmob_team)),
-  fotmob_team_lookup$fotmob
+  na.omit(unique(starters_raw$espn_team)),
+  espn_team_lookup$espn
 )
 if (length(unmapped_teams) > 0)
-  warning("FotMob team names not in fotmob_team_lookup — add entries:\n  ",
+  warning("ESPN team names not in espn_team_lookup — add entries:\n  ",
           paste(unmapped_teams, collapse = "\n  "))
 
-# ---- 6. Name normalisation ----
+# ---- 5. Name normalisation ----
 norm <- function(x) {
   x |>
     str_replace_all(c(
@@ -174,7 +189,11 @@ norm <- function(x) {
     str_squish()
 }
 
-# Build five name keys per player in our pool (matching strategy from 02_features.R)
+# Some API last names carry a disambiguation prefix (e.g. "N.Schlotterbeck").
+# Strip it so "nico schlotterbeck" matches Nico, not Keven.
+strip_prefix <- function(x) str_remove(x, "^[A-Za-z]\\.")
+
+# Build name keys per player in our pool
 api_keys <- bind_rows(
   player_pool |> mutate(name_key = norm(last_name)),
   player_pool |> mutate(name_key = norm(paste(first_name, last_name))),
@@ -182,42 +201,46 @@ api_keys <- bind_rows(
                                            ".", norm(last_name))),
   player_pool |> mutate(name_key = norm(word(last_name, -1))),
   player_pool |> mutate(name_key = paste0(norm(last_name), " ",
-                                           str_to_lower(str_sub(first_name, 1, 1)), "."))
+                                           str_to_lower(str_sub(first_name, 1, 1)), ".")),
+  # Full name with prefix stripped — "nico schlotterbeck" matches Nico not Keven
+  player_pool |> mutate(name_key = norm(paste(first_name, strip_prefix(last_name))))
 ) |>
-  filter(name_key != "") |>
+  filter(!is.na(name_key), name_key != "") |>
   distinct(player_id, team_name, name_key)
 
-# ---- 7. Match FotMob starters → player_id ----
-fotmob_keys <- starters_raw |>
-  left_join(fotmob_team_lookup, by = c("fotmob_team" = "fotmob")) |>
+# ---- 6. Match ESPN starters → player_id ----
+espn_keys <- starters_raw |>
+  left_join(espn_team_lookup, by = c("espn_team" = "espn")) |>
   mutate(
-    api_team  = coalesce(api, fotmob_team),
-    name_norm = norm(fotmob_name)
+    api_team  = coalesce(api, espn_team),
+    name_norm = norm(espn_name)
   )
 
 # Step A: exact match on (name_key, team_name)
-if (!is.na(tname_col)) {
-  exact_matches <- fotmob_keys |>
-    inner_join(api_keys,
-               by = c("name_norm" = "name_key", "api_team" = "team_name")) |>
-    distinct(fotmob_name, api_team, player_id)
-} else {
-  # No team column: match on name only (higher false-positive risk)
-  exact_matches <- fotmob_keys |>
-    inner_join(api_keys |> select(player_id, team_name, name_key),
-               by = c("name_norm" = "name_key")) |>
-    distinct(fotmob_name, api_team = team_name, player_id)
-}
+exact_matches <- espn_keys |>
+  inner_join(api_keys, by = c("name_norm" = "name_key", "api_team" = "team_name")) |>
+  distinct(espn_name, api_team, player_id)
+
+# Step A2: first-token match — handles players stored by a single name/nickname
+# e.g. ESPN "Jobe Bellingham" → first token "jobe" matches last_name = "Jobe"
+first_token_matches <- espn_keys |>
+  anti_join(exact_matches, by = c("espn_name", "api_team")) |>
+  mutate(name_first = word(name_norm, 1)) |>
+  inner_join(api_keys, by = c("name_first" = "name_key", "api_team" = "team_name")) |>
+  distinct(espn_name, api_team, player_id)
+
+exact_matches <- bind_rows(exact_matches, first_token_matches) |>
+  distinct(espn_name, api_team, player_id)
 
 message("\nExact name matches: ", nrow(exact_matches), "/", nrow(starters_raw))
 
-# Step B: Jaro-Winkler fuzzy fallback for remaining unmatched rows
-unmatched_fotmob <- fotmob_keys |>
-  anti_join(exact_matches, by = c("fotmob_name", "api_team"))
+# Step B: Jaro-Winkler fuzzy fallback for unmatched rows
+unmatched_espn <- espn_keys |>
+  anti_join(exact_matches, by = c("espn_name", "api_team"))
 
-fuzzy_matches <- tibble(fotmob_name = character(), api_team = character(), player_id = integer())
+fuzzy_matches <- tibble(espn_name = character(), api_team = character(), player_id = integer())
 
-if (nrow(unmatched_fotmob) > 0) {
+if (nrow(unmatched_espn) > 0) {
   if (!requireNamespace("stringdist", quietly = TRUE)) {
     message("Install 'stringdist' for fuzzy name matching: install.packages('stringdist')")
   } else {
@@ -225,17 +248,10 @@ if (nrow(unmatched_fotmob) > 0) {
       mutate(name_key = norm(last_name)) |>
       select(player_id, team_name, name_key)
 
-    fuzzy_candidates <- if (!is.na(tname_col)) {
-      unmatched_fotmob |>
-        select(fotmob_name, api_team, name_norm) |>
-        inner_join(api_last, by = c("api_team" = "team_name"),
-                   relationship = "many-to-many")
-    } else {
-      unmatched_fotmob |>
-        select(fotmob_name, api_team, name_norm) |>
-        cross_join(api_last |> select(player_id, team_name, name_key)) |>
-        rename(api_team = team_name)
-    }
+    fuzzy_candidates <- unmatched_espn |>
+      select(espn_name, api_team, name_norm) |>
+      inner_join(api_last, by = c("api_team" = "team_name"),
+                 relationship = "many-to-many")
 
     fuzzy_hits <- fuzzy_candidates |>
       mutate(dist = stringdist::stringdist(name_norm, name_key, method = "jw")) |>
@@ -247,18 +263,18 @@ if (nrow(unmatched_fotmob) > 0) {
     if (nrow(fuzzy_hits) > 0) {
       message("Fuzzy matches (", nrow(fuzzy_hits), " additional):")
       fuzzy_hits |>
-        select(api_team, fotmob_name, name_key, dist) |>
+        select(api_team, espn_name, name_key, dist) |>
         arrange(dist) |>
         print(n = 40)
 
       fuzzy_matches <- fuzzy_hits |>
-        distinct(fotmob_name, api_team, player_id)
+        distinct(espn_name, api_team, player_id)
     }
   }
 }
 
 all_matches <- bind_rows(exact_matches, fuzzy_matches) |>
-  distinct(fotmob_name, api_team, player_id)
+  distinct(espn_name, api_team, player_id)
 
 n_total   <- nrow(starters_raw)
 n_matched <- nrow(all_matches)
@@ -268,18 +284,17 @@ message("\nMatching summary: ", n_matched, "/", n_total, " starters matched (",
 
 if (pct_miss > 20)
   warning("High unmatched rate (", pct_miss, "%). Check:\n",
-          "  1. fotmob_team_lookup entries above\n",
-          "  2. Column names from fotmob_get_match_lineups() output\n",
-          "  3. New players not yet in all_players.rds")
+          "  1. espn_team_lookup entries (print unique(starters_raw$espn_team))\n",
+          "  2. New players not yet in all_players.rds")
 
-unmatched_final <- fotmob_keys |>
-  anti_join(all_matches, by = c("fotmob_name", "api_team"))
+unmatched_final <- espn_keys |>
+  anti_join(all_matches, by = c("espn_name", "api_team"))
 if (nrow(unmatched_final) > 0) {
   message("Unmatched starters (", nrow(unmatched_final), "):")
-  print(unmatched_final |> select(fotmob_team, fotmob_name, api_team, name_norm))
+  print(unmatched_final |> select(espn_team, espn_name, api_team, name_norm))
 }
 
-# ---- 8. Save output ----
+# ---- 7. Save output ----
 confirmed_starters <- all_matches |>
   mutate(matchday_id = NEXT_MD, confirmed_starter = TRUE) |>
   select(matchday_id, player_id, confirmed_starter)
@@ -288,12 +303,11 @@ out_path <- here("data", "processed", paste0("confirmed_starters_MD", NEXT_MD, "
 saveRDS(confirmed_starters, out_path)
 message("\nSaved: ", out_path)
 message("Confirmed starters: ", nrow(confirmed_starters),
-        " | Unique teams with lineups: ",
-        n_distinct(all_matches$api_team))
+        " | Unique teams with lineups: ", n_distinct(all_matches$api_team))
 
-# Coverage check against player pool
 pool_size <- n_distinct(player_pool$player_id)
 pct_cov   <- round(nrow(confirmed_starters) / pool_size * 100, 1)
 message("Coverage: ", nrow(confirmed_starters), "/", pool_size,
-        " players in pool (", pct_cov, "% — expect ~", length(match_ids) * 11 ,
-        " starters for ", length(match_ids), " games with lineups confirmed)")
+        " players in pool (", pct_cov, "% — expect ~", length(event_ids) * 22,
+        " starters for ", length(event_ids), " game(s) with lineups confirmed)")
+
