@@ -9,17 +9,19 @@ Each matchday: pick 11 players (one per Bundesliga club) within formation constr
 
 | Step | Script | Status |
 |------|--------|--------|
-| Load pick rate PDFs | `00_load_pick_rates.R` | ✅ Done |
+| Load pick rate PDFs (legacy) | `00_load_pick_rates.R` | ✅ Done |
 | Fetch fixture difficulty | `00b_fetch_fixtures.R` | ✅ Done |
+| Fetch confirmed lineups | `00c_fetch_lineups.R` | ✅ Done (ESPN API) |
 | Scrape player stats | `01_spider.R` | ✅ Done |
 | Feature engineering | `02_features.R` | ✅ Done |
 | Prototype scorer | `03_scorer_v1.R` | ✅ Done |
-| Pick rate model (Model A) | `03_model_pickrate.R` | ✅ Done (upgraded) |
+| Pick rate model (Model A) | `03_model_pickrate.R` | ✅ Done |
 | Points model (Model B) | `03_model_points.R` | ✅ Done |
 | Lineup optimizer | `04_optimizer.R` | ✅ Done |
-| Shiny dashboard | `05_dashboard.R` | ✅ Done (v1) |
+| Shiny dashboard | `05_dashboard.R` | ✅ Done (5 tabs) |
+| Regret tracker | `06_regret.R` | ✅ Done |
 
-**Current dataset:** Season 9 (Jan 2026+), matchdays 93–107, ~430 players.
+**Current dataset:** Season 9 (Jan 2026+), matchdays 93–108, ~449 players.
 
 ---
 
@@ -30,25 +32,30 @@ top11/
 ├── R/
 │   ├── auth.R.example           # Credential template — copy to auth.R and fill in
 │   ├── auth.R                   # Real credentials — gitignored, never committed
-│   ├── 00_load_pick_rates.R     # Parses pick rate PDFs → pick_rates.rds
-│   ├── 00b_fetch_fixtures.R     # Fetches fixture difficulty via worldfootballR → fixture_features.rds
+│   ├── 00_load_pick_rates.R     # Parses pick rate PDFs → pick_rates.rds (legacy)
+│   ├── 00b_fetch_fixtures.R     # Fetches fixture difficulty from API → fixture_features.rds
+│   ├── 00c_fetch_lineups.R      # Scrapes confirmed lineups from ESPN API → confirmed_starters_MD{N}.rds
 │   ├── 01_spider.R              # Scrapes player stats from the API → all_players.rds
 │   ├── 02_features.R            # Feature engineering → features.rds
 │   ├── 03_scorer_v1.R           # Simple prototype scorer → shortlist_MD{N}.csv
-│   ├── 03_model_pickrate.R      # Model A: beta regression for next-MD pick rate
+│   ├── 03_model_pickrate.R      # Model A: brms beta regression for next-MD pick rate
 │   ├── 03_model_points.R        # Model B: brms hurdle-lognormal points model
-│   └── 04_optimizer.R           # ILP lineup optimizer (ompr + GLPK)
+│   ├── 04_optimizer.R           # ILP lineup optimizer (ompr + GLPK)
+│   ├── 05_dashboard.R           # Shiny dashboard (bslib) — 5 tabs
+│   └── 06_regret.R              # Regret tracker: model vs optimal vs actual
 ├── data/
 │   ├── raw/
 │   │   ├── checkpoints/         # Per-matchday .rds files — gitignored
 │   │   └── Top11_*.pdf          # Pick rate PDFs — gitignored
 │   └── processed/               # Combined datasets — gitignored
 │       ├── all_players.rds      # Long format: one row per metric per player per MD
-│       ├── pick_rates.rds       # Pick rates parsed from PDFs
+│       ├── pick_rates.rds       # Pick rates from API
 │       ├── features.rds         # Wide format: one row per player per MD
-│       ├── fixture_features.rds # Opponent xGA rolling averages
-│       ├── fit_points_model.rds # Fitted brms model (cached)
-│       └── hsht_MD{N}.rds       # Combined model output for matchday N
+│       ├── hsht_MD{N}.rds       # Combined model output per matchday
+│       ├── pred_pick_rate_MD{N}.rds  # Model A predictions
+│       ├── pred_points_MD{N}.rds     # Model B predictions
+│       ├── confirmed_starters_MD{N}.rds  # Confirmed starters from ESPN
+│       └── regret_history.rds   # Regret tracker history
 ├── output/                      # Lineup recommendations — gitignored
 │   └── lineup_MD{N}.csv         # Baseline + HSHT lineups per matchday
 ├── docs/
@@ -65,9 +72,11 @@ top11/
 2. Install dependencies:
    ```r
    install.packages(c(
-     "httr", "jsonlite", "purrr", "dplyr", "tidyr", "slider", "here",
-     "brms", "worldfootballR", "betareg",
-     "ompr", "ompr.roi", "ROI", "ROI.plugin.glpk"
+     "curl", "jsonlite", "purrr", "dplyr", "tidyr", "slider", "here",
+     "brms", "worldfootballR", "stringdist",
+     "ompr", "ompr.roi", "ROI", "ROI.plugin.glpk",
+     "shiny", "bslib", "DT", "ggplot2", "scales",
+     "ggrepel"  # optional — improves pitch label layout
    ))
    ```
 3. Copy `R/auth.R.example` to `R/auth.R` and paste in fresh session cookies from your browser.
@@ -79,13 +88,19 @@ top11/
 Run scripts in order from RStudio:
 
 ```
-00_load_pick_rates.R   →  pick_rates.rds
-00b_fetch_fixtures.R   →  fixture_features.rds
-01_spider.R            →  all_players.rds
-02_features.R          →  features.rds
-03_model_pickrate.R    →  pred_pick_rate_MD{N}.rds
-03_model_points.R      →  pred_points_MD{N}.rds  +  hsht_MD{N}.rds
-04_optimizer.R         →  output/lineup_MD{N}.csv
+# Pre-matchday (run Friday morning)
+00b_fetch_fixtures.R        →  fixture_features.rds
+01_spider.R                 →  all_players.rds
+02_features.R               →  features.rds
+03_model_pickrate.R         →  pred_pick_rate_MD{N}.rds
+03_model_points.R           →  pred_points_MD{N}.rds  +  hsht_MD{N}.rds
+04_optimizer.R              →  output/lineup_MD{N}.csv
+
+# Matchday morning (~60–75 min before each kickoff)
+00c_fetch_lineups.R         →  confirmed_starters_MD{N}.rds
+
+# Post-matchday
+06_regret.R                 →  regret_history.rds
 ```
 
 The spider is **resumable**: already-scraped matchdays are skipped. Re-run after refreshing cookies if auth expires mid-session.

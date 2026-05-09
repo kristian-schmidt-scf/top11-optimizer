@@ -1,6 +1,6 @@
 # Top 11 Optimizer — Project Plan
 
-_Last updated: 2026-05-06_
+_Last updated: 2026-05-09_
 
 ---
 
@@ -186,16 +186,49 @@ Output: `output/lineup_MD{N}.csv` with both lineups + console diff.
 
 ---
 
-## Phase 4 — Dashboard: `05_dashboard.R` ✅ (v1)
+## Phase 4 — Dashboard: `05_dashboard.R` ✅
 
-**Framework:** Shiny + bslib (`page_navbar`), ggplot2 pitch visualization, DT.
+**Framework:** Shiny + bslib (`page_navbar`), ggplot2 pitch visualization, DT, optional ggrepel.
 
-Three tabs:
-- **Lineup** — ggplot2 schematic pitch with player labels (gold = captain, green = hot-take), value boxes (formation, predicted total, captain, hot-take count), lineup table
-- **Shortlist** — DT table with position/pts/P(HT) filters, P(HT) color gradient, CSV/Excel export, pick rate 80% CI columns
-- **Diagnostics** — predicted vs observed pick rate scatter, P(HT) distribution histogram, per-player pick rate history with prediction CI overlay
+Five tabs:
+- **Lineup** — ggplot2 schematic pitch with player labels (gold = captain, green = hot-take), value boxes (formation, predicted total, captain, hot-take count), scrollable lineup table; ggrepel label repulsion if installed
+- **Shortlist** — DT table with position/pts/P(HT) filters, P(HT) colour gradient, CSV/Excel export, collapsed `pick CI` column; surprise starter alert when confirmed lineups are loaded
+- **Diagnostics** — predicted vs observed pick rate scatter (clipped to ≤20%), P(HT) histogram, side-by-side pick rate history for two players with prediction CI overlay
+- **Regret** — per-matchday regret summary (model vs ex-post optimal), player-level breakdown with status (both/model-only/optimal-only)
+- **Calibration** — pick rate predicted vs actual (log scale), hot-take reliability diagram, points predicted vs actual by position, 80% CI coverage by position
 
-UI polish improvements tracked in **issue #11**.
+Navbar title shows current matchday dynamically. CSS loading progress bar shown while Shiny recomputes. UI polish completed in **issue #11** (closed 2026-05-09).
+
+---
+
+## Phase 5 — Confirmed Lineups: `00c_fetch_lineups.R` ✅ (PR #22 pending live test)
+
+Runs ~60–75 minutes before each game's kickoff on matchday morning.
+
+**Data source:** ESPN public API (`site.api.espn.com/apis/site/v2/sports/soccer/ger.1`) — no authentication required. FotMob functions in `worldfootballR` were found to be deprecated.
+
+**Steps:**
+1. Fetch Bundesliga scoreboard for the next 10 days; restrict to the nearest matchday date
+2. For each upcoming game, fetch `summary?event={id}` and parse `rosters[].roster[]`
+3. Match player names to `all_players.rds` via multi-key exact matching + Jaro-Winkler fuzzy fallback
+4. Handle API surname disambiguation prefixes (e.g. `N.Schlotterbeck`) via `strip_prefix()`
+5. Handle mononym players stored by nickname (e.g. `last_name = "Jobe"`) via first-token match
+6. Save `confirmed_starters_MD{N}.rds` for use by optimizer and dashboard
+
+Bench penalty for unconfirmed players (team lineup known but player absent) applied in `04_optimizer.R`. Surprise starter alerts surface in the Shortlist tab of the dashboard.
+
+**Tested:** 22/22 starters matched (0% unmatched) against completed event 747008 (Frankfurt vs Dortmund, 2026-05-08).
+
+---
+
+## Phase 6 — Regret Tracker: `06_regret.R` ✅
+
+Post-matchday script comparing three lineups for each completed matchday:
+- **Model lineup** — what `04_optimizer.R` recommended
+- **Ex-post optimal** — best possible lineup with hindsight (re-solve ILP on actual points)
+- **Actual user lineup** — scraped from the Top 11 API
+
+Outputs `regret_history.rds` with per-matchday summary (model pts, optimal pts, regret, shared players) and per-player breakdown. Visualised in the Regret tab of the dashboard.
 
 ---
 
@@ -209,10 +242,19 @@ UI polish improvements tracked in **issue #11**.
 | 2026-04-30 ✅ | `03_model_pickrate.R` — brms Beta regression with dispersion sub-model (issue #10) |
 | 2026-04-30 ✅ | `04_optimizer.R` — ILP optimizer, baseline + HSHT lineups (issue #7) |
 | 2026-05-02 ✅ | `03_model_points.R` — brms hurdle-lognormal points model |
-| 2026-05-02 ✅ | `05_dashboard.R` — Shiny dashboard v1 (issue #11 open for polish) |
+| 2026-05-02 ✅ | `05_dashboard.R` — Shiny dashboard v1 |
 | 2026-05-05 ✅ | Issue #1 resolved — spider rewritten to use `curl` (persistent handle, XSRF auto-sync, raw cookie string) |
 | 2026-05-05 ✅ | Pick rates now fetched from API (spider Step 5); `00b_fetch_fixtures.R` fetches fixtures live; `started_lag1` dropped from pick rate model |
-| 2026-05-06 ✅ | Issue #9 resolved — `02_features.R` extended with 7 new features: `pts_sd5`, `pts_momentum`, `goals_conceded_roll5`, `start_rate5`, `pick_rate_roll5`, `hot_take_rate5`, `home_flag` |
+| 2026-05-06 ✅ | Issue #9 — `02_features.R` extended with 7 new features: `pts_sd5`, `pts_momentum`, `goals_conceded_roll5`, `start_rate5`, `pick_rate_roll5`, `hot_take_rate5`, `home_flag` |
+| 2026-05-06 ✅ | Issue #13 — pick rate model enriched with 3 metric-level features |
+| 2026-05-06 ✅ | Issue #12 — points model explored; reverted to parsimonious formula (position-specific sigma retained from issue #6) |
+| 2026-05-06 ✅ | Issue #8 — scorer upgraded to use model predictions instead of rolling average |
+| 2026-05-07 ✅ | Issue #14 — simulation-based optimizer: inclusion/captain probabilities from posterior draws |
+| 2026-05-07 ✅ | Issue #18 — variance-aware captain selection: penalise popular captains by pick rate |
+| 2026-05-07 ✅ | Issue #15 — `06_regret.R` regret tracker + Regret tab in dashboard |
+| 2026-05-07 ✅ | Issue #16 — Calibration tab: predicted vs actual for pick rate and points models |
+| 2026-05-08 ✅ | Issue #17 — `00c_fetch_lineups.R`: confirmed lineup scraper (ESPN API replacing deprecated FotMob); bench penalty; surprise starter alert in dashboard |
+| 2026-05-09 ✅ | Issue #11 — dashboard UI polish: value box font size, loading bar, dynamic MD title, pick CI column, ggrepel pitch labels, player comparison, empty states |
 
 ---
 
@@ -220,11 +262,11 @@ UI polish improvements tracked in **issue #11**.
 
 | Issue | Description | Priority |
 |---|---|---|
-| #13 | Enrich pick rate model with new features from issue #9 | High |
-| #12 | Enrich points model with new features from issue #9 | High |
-| #11 | Dashboard UI polish (label overlap, scroll, loading states) | Low |
-| #6 | Position-specific sigma in points model | Medium |
-| #8 | Upgrade scorer to use model predictions | Medium |
+| #22 | ESPN lineup scraper — PR open, pending live MD108 test | High |
+| #24 | Partial matchday re-optimization: re-run ILP after Friday games complete | High |
+| #4  | Improve pick rate model (additional features, recalibration) | Medium |
+| #25 | xG/xGA enrichment from FBref via worldfootballR | Medium |
+| #26 | Automated matchday pipeline via Windows Task Scheduler | Medium |
 
 ---
 

@@ -17,7 +17,7 @@ Goal: maximize expected points via data-driven player selection.
 - **Language**: R
 - **Key packages**: curl, jsonlite, purrr, dplyr, slider, here, brms, ompr, worldfootballR, shiny
 - **Data**: scraped from manager-united.de API via session-cookie auth
-- **Current dataset**: Season 9 (Jan 2026+), matchdays 93–108, ~448 players
+- **Current dataset**: Season 9 (Jan 2026+), matchdays 93–108, ~449 players
 - **Season IDs**: Season 9 = BL 2025/26 Rückrunde (MDs 93–108). Season 7 = Hinrunde but has no per-metric breakdown — only multiplier summaries, not useful for modeling.
 
 ---
@@ -31,13 +31,15 @@ top11/
 │   ├── auth.R                   # Real credentials — gitignored, never committed
 │   ├── 00_load_pick_rates.R     # Parses pick rate PDFs → pick_rates.rds (legacy)
 │   ├── 00b_fetch_fixtures.R     # Fetches upcoming fixture list from API + builds opp xGA features
+│   ├── 00c_fetch_lineups.R      # Scrapes confirmed lineups from ESPN API → confirmed_starters_MD{N}.rds
 │   ├── 01_spider.R              # Scrapes player stats + pick rates from the API
 │   ├── 02_features.R            # Feature engineering → features.rds
 │   ├── 03_scorer_v1.R           # Simple prototype scorer → shortlist_MD{N}.csv
 │   ├── 03_model_pickrate.R      # Model A: Bayesian beta regression for pick rate
 │   ├── 03_model_points.R        # Model B: brms hurdle-lognormal points model
 │   ├── 04_optimizer.R           # ILP lineup optimizer (ompr + GLPK)
-│   └── 05_dashboard.R           # Shiny dashboard (bslib)
+│   ├── 05_dashboard.R           # Shiny dashboard (bslib) — 5 tabs
+│   └── 06_regret.R              # Regret tracker: model vs optimal vs actual lineup comparison
 ├── data/
 │   ├── raw/                     # PDFs and checkpoints — gitignored
 │   │   ├── checkpoints/         # Per-matchday .rds files (md_*.rds) + pick rate files (pr_*.rds)
@@ -45,8 +47,14 @@ top11/
 │   └── processed/               # Combined datasets — gitignored
 │       ├── all_players.rds      # Long format: one row per metric per player per MD
 │       ├── pick_rates.rds       # Pick rates from API (player_id, matchday_id, pick_rate)
-│       └── features.rds         # Wide format: one row per player per MD
+│       ├── features.rds         # Wide format: one row per player per MD
+│       ├── hsht_MD{N}.rds       # Combined model output per matchday (points + pick rate + HSHT scores)
+│       ├── pred_pick_rate_MD{N}.rds  # Model A posterior predictions per matchday
+│       ├── pred_points_MD{N}.rds     # Model B posterior predictions per matchday
+│       ├── confirmed_starters_MD{N}.rds  # Confirmed starters from ESPN (matchday morning)
+│       └── regret_history.rds   # Regret tracker history across matchdays
 ├── output/                      # Lineup recommendations — gitignored
+│   └── lineup_MD{N}.csv         # Baseline + HSHT lineups per matchday
 ├── docs/
 │   ├── Punktevergabe.txt        # Scoring rules
 │   └── project_plan.md          # Roadmap and modeling strategy
@@ -126,7 +134,7 @@ Full rules in `docs/Punktevergabe.txt`. Key items:
 - Select exactly **11 players** per matchday
 - Maximum **one player per Bundesliga club**
 - Formation rules: TBD (to be scraped/confirmed)
-- Season 9 current matchday: 108 (next to be played)
+- Season 9 current matchday: 108 (in progress — some games complete, remainder 2026-05-09/10)
 
 ---
 
@@ -155,13 +163,22 @@ captain_value   = HSHT_score × 1.5
 
 ## Project Goals & Roadmap
 
-1. **Data pipeline** ✅ — `01_spider.R` + `00_load_pick_rates.R` working
-2. **Feature engineering** ✅ — `02_features.R` producing `features.rds`; uses `raw_points = sum(metrics)` not `total_points` (API bakes in hot-take multiplier)
+1. **Data pipeline** ✅ — `01_spider.R` + pick rates via API; `00b_fetch_fixtures.R` for fixture schedule
+2. **Feature engineering** ✅ — `02_features.R`; 20+ features including form, minutes trend, pick rate velocity, fixture difficulty, home flag
 3. **Prototype scorer** ✅ — `03_scorer_v1.R` producing shortlist with hot-take tiers
 4. **Pick rate model** ✅ — `03_model_pickrate.R`; Bayesian beta regression (`brms`) with dispersion sub-model, player random effects, pick rate velocity, n_sub3pct, fixture difficulty
-5. **Points model** ✅ — `03_model_points.R`; brms hierarchical model with fixture difficulty (worldfootballR)
-6. **Lineup optimizer** ✅ — `04_optimizer.R`; ompr ILP, max 1 per club, formation constraints, captain/HSHT selection
-7. **Dashboard** ✅ — `05_dashboard.R`; Shiny (bslib), three tabs: Lineup (ggplot2 pitch), Shortlist (DT), Diagnostics (scatter, P(HT) histogram, player history). UI polish tracked in issue #11.
+5. **Points model** ✅ — `03_model_points.R`; brms hurdle-lognormal hierarchical model with position-specific sigma
+6. **Lineup optimizer** ✅ — `04_optimizer.R`; ompr ILP, max 1 per club, formation constraints, simulation-based inclusion/captain probabilities, variance-aware captain selection
+7. **Dashboard** ✅ — `05_dashboard.R`; Shiny (bslib), 5 tabs: Lineup, Shortlist, Diagnostics, Regret, Calibration; UI polished (issue #11 closed)
+8. **Confirmed lineups** ✅ — `00c_fetch_lineups.R`; ESPN public API (no auth), fuzzy name matching, bench penalty integration; PR #22 pending live test
+9. **Regret tracker** ✅ — `06_regret.R`; compares model lineup vs ex-post optimal vs actual outcome across matchdays
+
+**Open issues:**
+- **#4** — Improve pick rate model (additional features, recalibration)
+- **#22** — ESPN lineup scraper (PR open; pending live MD108 test)
+- **#24** — Partial matchday re-optimization (re-run ILP after Friday games complete)
+- **#25** — xG/xGA enrichment from FBref via worldfootballR
+- **#26** — Automated matchday pipeline via Windows Task Scheduler
 
 ---
 
