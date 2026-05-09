@@ -283,6 +283,9 @@ ui <- page_navbar(
         checkboxGroupInput("pos_filter", "Position",
                            choices  = c("G", "D", "M", "F"),
                            selected = c("G", "D", "M", "F")),
+        selectizeInput("team_filter", "Club",
+                       choices  = NULL, multiple = TRUE,
+                       options  = list(placeholder = "All clubs")),
         sliderInput("min_pts",  "Min E[pts]",  min = 0, max = 10, value = 0, step = 0.5),
         sliderInput("min_pht",  "Min P(HT) %", min = 0, max = 100, value = 0, step = 5),
         width = "220px"
@@ -464,6 +467,8 @@ server <- function(input, output, session) {
     updateSelectizeInput(session, "diag_player",  choices = choices, server = TRUE)
     updateSelectizeInput(session, "diag_player2", choices = c("(none)" = "", choices),
                          server = TRUE)
+    updateSelectizeInput(session, "team_filter",
+                         choices = sort(unique(d$team_name)), server = TRUE)
   })
 
   # ---- Lineup helpers ----
@@ -578,7 +583,8 @@ server <- function(input, output, session) {
     out <- d |>
       filter(position %in% input$pos_filter,
              pred_pts_mean >= input$min_pts,
-             p_hot_take    >= input$min_pht / 100)
+             p_hot_take    >= input$min_pht / 100,
+             if (length(input$team_filter) > 0) team_name %in% input$team_filter else TRUE)
 
     if (!is.null(pr)) {
       out <- out |>
