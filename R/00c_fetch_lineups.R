@@ -149,6 +149,8 @@ espn_team_lookup <- tribble(
   "B. Mönchengladbach",          "Borussia Mönchengladbach",
   "1. FC Koln",                  "1. FC Köln",
   "1. FC Köln",                  "1. FC Köln",
+  "FC Cologne",                  "1. FC Köln",   
+  "Hamburg SV",                  "Hamburger SV",
   "Hamburger SV",                "Hamburger SV",
   "HSV",                         "Hamburger SV",
   "1. FC Heidenheim",            "1. FC Heidenheim 1846",
@@ -315,8 +317,8 @@ out_path <- here("data", "processed", paste0("confirmed_starters_MD", NEXT_MD, "
 saveRDS(confirmed_starters, out_path)
 message("\nSaved: ", out_path)
 message("Confirmed starters: ", nrow(confirmed_starters),
-        " | Unique teams with lineups: ", n_distinct(all_matches$api_team))
-
+" | Unique teams with lineups: ", n_distinct(all_matches$api_team),                         
+"\n  ", paste(sort(unique(all_matches$api_team)), collapse = " | "))  
 pool_size <- n_distinct(player_pool$player_id)
 pct_cov   <- round(nrow(confirmed_starters) / pool_size * 100, 1)
 message("Coverage: ", nrow(confirmed_starters), "/", pool_size,
