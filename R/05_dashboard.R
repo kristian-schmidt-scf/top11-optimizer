@@ -290,11 +290,20 @@ ui <- page_navbar(
         sliderInput("min_pht",  "Min P(HT) %", min = 0, max = 100, value = 0, step = 5),
         width = "220px"
       ),
-      uiOutput("surprise_starter_alert"),
       card(
         card_header("All players — predicted for selected matchday"),
         DTOutput("shortlist_table")
       )
+    )
+  ),
+
+  # ---- Tab 2b: Surprise Starters ----
+  nav_panel(
+    title = "Surprise Starters",
+    icon  = icon("bolt"),
+    card(
+      card_header("Confirmed starters with P(HT) ≥ 30%"),
+      DTOutput("surprise_starters_table")
     )
   ),
 
@@ -544,34 +553,59 @@ server <- function(input, output, session) {
   output$table_hsht <- renderTable({ lineup_table(lineup_subset("hsht")) },
                                     striped = TRUE, hover = TRUE, align = "l")
 
-  # ---- Surprise starter alert ----
-  output$surprise_starter_alert <- renderUI({
+  # ---- Surprise starters table ----
+  output$surprise_starters_table <- renderDT({
     starters <- r_starters()
-    if (is.null(starters)) return(NULL)
+    d        <- r_hsht()
 
-    d <- r_hsht()
-    if (is.null(d)) return(NULL)
-
-    surprises <- d |>
-      filter(player_id %in% starters$player_id, p_hot_take >= 0.3) |>
-      mutate(Name = paste(first_name, last_name),
-             pht  = paste0(round(p_hot_take * 100, 0), "% P(HT)"),
-             pts  = paste0(round(pred_pts_mean, 1), " E[pts]")) |>
-      arrange(desc(p_hot_take))
-
-    if (nrow(surprises) == 0) return(NULL)
-
-    player_lines <- paste0(surprises$Name, " (", surprises$pht, ", ", surprises$pts, ")",
-                           collapse = " | ")
-
-    div(
-      class = "alert alert-success mb-3",
-      style = "border-left: 4px solid #4CAF50;",
-      tags$strong(icon("bolt"), " ",
-                  nrow(surprises), " surprise starter(s) with P(HT) ≥ 30%:"),
-      tags$br(),
-      tags$small(player_lines)
+    if (is.null(starters) || is.null(d)) return(
+      datatable(
+        data.frame(Message = "No confirmed starters loaded — run 00c_fetch_lineups.R first."),
+        rownames = FALSE, options = list(dom = "t")
+      )
     )
+
+    df <- d |>
+      filter(player_id %in% starters$player_id, p_hot_take >= 0.3) |>
+      mutate(
+        Name    = paste(first_name, last_name),
+        `E[pts]`  = round(pred_pts_mean, 1),
+        `pick%`   = round(pred_pick_rate, 1),
+        `P(HT)`   = round(p_hot_take, 3),
+        HSHT      = round(hsht_score, 1),
+        `mkt edge` = round(market_edge, 2)
+      ) |>
+      arrange(desc(p_hot_take)) |>
+      select(Pos = position, Name, Club = team_name,
+             `E[pts]`, `pick%`, `P(HT)`, HSHT, `mkt edge`)
+
+    if (nrow(df) == 0) return(
+      datatable(
+        data.frame(Message = "No confirmed starters with P(HT) ≥ 30% for this matchday."),
+        rownames = FALSE, options = list(dom = "t")
+      )
+    )
+
+    datatable(
+      df,
+      rownames = FALSE,
+      options  = list(dom = "t", pageLength = 30, order = list(list(5, "desc")))
+    ) |>
+      formatStyle(
+        "P(HT)",
+        backgroundColor = styleInterval(
+          c(0.3, 0.5, 0.8),
+          c("transparent", "#FFF9C4", "#A5D6A7", "#2E7D32")
+        ),
+        color = styleInterval(c(0.8), c("inherit", "white"))
+      ) |>
+      formatStyle(
+        "E[pts]",
+        background         = styleColorBar(range(df$`E[pts]`, na.rm = TRUE), "#90CAF9"),
+        backgroundSize     = "100% 90%",
+        backgroundRepeat   = "no-repeat",
+        backgroundPosition = "center"
+      )
   })
 
   # ---- Shortlist table ----
@@ -603,7 +637,7 @@ server <- function(input, output, session) {
     # starters file only if the column is absent or still all-NA (optimizer ran before
     # 00c_fetch_lineups.R was executed).
     if (!("confirmed_starter" %in% names(out))) {
-      out <- out |> mutate(confirmed_starter = NA_logical_)
+      out <- out |> mutate(confirmed_starter = as.logical(NA))
     }
 
     if (!any(!is.na(out$confirmed_starter))) {
@@ -620,7 +654,7 @@ server <- function(input, output, session) {
             confirmed_starter = case_when(
               !is.na(confirmed_starter)      ~ confirmed_starter,
               team_name %in% teams_confirmed ~ FALSE,
-              TRUE                           ~ NA
+              TRUE                           ~ as.logical(NA)
             )
           )
       }
